@@ -1,0 +1,18 @@
+[project]
+name = "huddle-desk"
+version = "0.1.0"
+description = "Add your description here"
+readme = "README.md"
+requires-python = ">=3.13"
+dependencies = [
+    "colorama>=0.4.6",
+    "langchain>=1.5.2",
+    "langchain-community>=0.4.2",
+    "langchain-google-genai>=4.5.3",
+    "langchain-groq>=1.2.1",
+    "langchain-nvidia-ai-endpoints>=1.5.0",
+    "langchain-tavily>=0.2.18",
+    "langgraph>=1.2.24",
+    "langgraph-cli[inemem,inmem]>=0.4.44",
+    "langsmith>=0.16.2",
+]
