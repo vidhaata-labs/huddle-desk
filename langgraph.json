@@ -1,0 +1,8 @@
+{
+  "dependencies": [".", "./src"],
+  "graphs": {
+    "create_analysts": "./src/create_analysts.py:graph"
+  },
+  "env": ".env",
+  "python_version": "3.13"
+}
