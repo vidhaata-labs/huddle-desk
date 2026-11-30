@@ -15,3 +15,7 @@ class Analyst (BaseModel):
 # The Perspectives class
 class Perspectives (BaseModel):
     analysts: List[Analyst] = Field(description="The comprehensive list of analysts with their roles and affiliations.")
+
+# The Search Query class
+class SearchQuery (BaseModel):
+    query: str = Field(description="The search query for retrieval.")
