@@ -7,17 +7,17 @@ from dotenv import load_dotenv
 
 load_dotenv()
 
-# Create the graph
-builder = StateGraph(GenerateAnalystsState)
+# Create graph builder
+analyst_builder = StateGraph(GenerateAnalystsState)
 
 # Add Nodes
-builder.add_node("create_analysts", create_analysts)
-builder.add_node("human_feedback", human_feedback)
+analyst_builder.add_node("create_analysts", create_analysts)
+analyst_builder.add_node("human_feedback", human_feedback)
 
 # Add Edges
-builder.add_edge(START, "create_analysts")
-builder.add_edge("create_analysts", "human_feedback")
-builder.add_conditional_edges("human_feedback", should_continue)
+analyst_builder.add_edge(START, "create_analysts")
+analyst_builder.add_edge("create_analysts", "human_feedback")
+analyst_builder.add_conditional_edges("human_feedback", should_continue)
 
-# Compile the graph
-graph = builder.compile()
+# Compile graph
+graph = analyst_builder.compile()

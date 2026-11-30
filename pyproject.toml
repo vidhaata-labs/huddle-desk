@@ -6,6 +6,7 @@ readme = "README.md"
 requires-python = ">=3.13"
 dependencies = [
     "colorama>=0.4.6",
+    "crw[langchain]>=0.49.5",
     "langchain>=1.5.2",
     "langchain-community>=0.4.2",
     "langchain-google-genai>=4.5.3",
