@@ -14,6 +14,8 @@ from typing import Mapping
 
 from dotenv import load_dotenv
 
+from huddle_desk.logging_setup import configure_logging
+
 logger = logging.getLogger(__name__)
 
 LLM_PROVIDERS = ("nvidia", "google", "groq")
@@ -111,6 +113,8 @@ def _bool(name: str, value: str) -> bool:
 
 @functools.lru_cache(maxsize=1)
 def get_settings() -> Settings:
-    """Return the process-wide settings. Loads ``.env`` on first call only."""
+    """Return the process-wide settings. Loads ``.env`` and configures logging on first call only."""
     load_dotenv()
-    return Settings.from_env(os.environ)
+    settings = Settings.from_env(os.environ)
+    configure_logging(settings)
+    return settings
