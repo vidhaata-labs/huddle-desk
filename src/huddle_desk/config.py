@@ -70,23 +70,23 @@ class Settings:
             nvidia_model=get("NVIDIA_MODEL", "nvidia/nemotron-3-ultra-550b-a55b"),
             google_model=get("GOOGLE_MODEL", "gemini-3.8-flash"),
             groq_model=get("GROQ_MODEL", "openai/gpt-oss-120b"),
-            llm_temperature=float(get("LLM_TEMPERATURE", "0")),
+            llm_temperature=_number("LLM_TEMPERATURE", get("LLM_TEMPERATURE", "0"), float),
             section_thinking_enabled=_bool("SECTION_THINKING_ENABLED", get("SECTION_THINKING_ENABLED", "false")),
-            section_max_tokens=int(get("SECTION_MAX_TOKENS", "4096")),
-            report_max_tokens=int(get("REPORT_MAX_TOKENS", "8192")),
+            section_max_tokens=_number("SECTION_MAX_TOKENS", get("SECTION_MAX_TOKENS", "4096"), int),
+            report_max_tokens=_number("REPORT_MAX_TOKENS", get("REPORT_MAX_TOKENS", "8192"), int),
             search_providers=search_providers,
-            search_max_results=int(get("SEARCH_MAX_RESULTS", "3")),
+            search_max_results=_number("SEARCH_MAX_RESULTS", get("SEARCH_MAX_RESULTS", "3"), int),
             crw_api_url=get("CRW_API_URL"),
             nvidia_api_key=get("NVIDIA_API_KEY"),
             google_api_key=get("GOOGLE_API_KEY"),
             groq_api_key=get("GROQ_API_KEY"),
             tavily_api_key=get("TAVILY_API_KEY"),
             crw_api_key=get("CRW_API_KEY"),
-            default_max_analysts=int(get("DEFAULT_MAX_ANALYSTS", "3")),
-            max_turns=int(get("MAX_TURNS", "2")),
+            default_max_analysts=_number("DEFAULT_MAX_ANALYSTS", get("DEFAULT_MAX_ANALYSTS", "3"), int),
+            max_turns=_number("MAX_TURNS", get("MAX_TURNS", "2"), int),
             log_level=log_level,
             log_dir=Path(get("LOG_DIR", "logs")),
-            log_retention_days=int(get("LOG_RETENTION_DAYS", "7")),
+            log_retention_days=_number("LOG_RETENTION_DAYS", get("LOG_RETENTION_DAYS", "7"), int),
         )
 
 
@@ -102,6 +102,13 @@ def _provider_list(raw: str) -> tuple[str, ...]:
     if not names:
         raise ConfigError("SEARCH_PROVIDERS must name at least one provider")
     return tuple(_choice("SEARCH_PROVIDERS", name, SEARCH_PROVIDERS) for name in names)
+
+
+def _number(name: str, value: str, kind: type) -> int | float:
+    try:
+        return kind(value)
+    except ValueError:
+        raise ConfigError(f"{name} must be a {kind.__name__}; got {value!r}") from None
 
 
 def _bool(name: str, value: str) -> bool:

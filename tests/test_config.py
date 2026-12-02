@@ -66,3 +66,17 @@ def test_dotenv_loaded_once(monkeypatch):
     config.get_settings()
     assert len(calls) == 1
     config.get_settings.cache_clear()
+
+
+@pytest.mark.parametrize("name,value", [
+    ("LLM_TEMPERATURE", "hot"),
+    ("SECTION_MAX_TOKENS", "many"),
+    ("REPORT_MAX_TOKENS", "x"),
+    ("SEARCH_MAX_RESULTS", "x"),
+    ("DEFAULT_MAX_ANALYSTS", "x"),
+    ("MAX_TURNS", "x"),
+    ("LOG_RETENTION_DAYS", "x"),
+])
+def test_non_numeric_setting_raises_config_error(name, value):
+    with pytest.raises(ConfigError, match=name):
+        Settings.from_env({name: value})
