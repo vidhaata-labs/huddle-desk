@@ -3,7 +3,7 @@ from langchain_core.language_models import BaseChatModel
 from langgraph.types import interrupt
 
 from huddle_desk.config import get_settings
-from huddle_desk.llm import get_llm
+from huddle_desk.llm import get_llm, invoke_section
 from huddle_desk.objects import Analyst, AnalystPanel, SearchQuery
 from huddle_desk.prompts import (
     ANALYST_INSTRUCTIONS,
@@ -170,16 +170,14 @@ def write_section(state: AnalystInterviewState):
         focus=analyst.description
     )
 
-    # Generate section.
-    # This model thinks by default, and the shared client stops at 1024 tokens.
-    # Long interviews spend that budget on reasoning and return an empty answer.
-    # Task 9 replaces this NVIDIA-only call with invoke_section().
-    section = _chat_model().with_thinking_mode(enabled=False).invoke(
+    # Generate section. Thinking and the token cap come from settings; see invoke_section.
+    section = invoke_section(
+        _chat_model(),
         [
             SystemMessage(content=system_message),
             HumanMessage(content=f"Use this source to write your section: {search_results}"),
         ],
-        max_tokens=4096,
+        get_settings(),
     )
 
     content = section.content
@@ -233,7 +231,9 @@ def write_introduction(state: ResearchReportState):
     instructions = INTRO_CONCLUSION_INSTRUCTIONS.format(topic=topic, formatted_str_sections=memos_text)
 
     # Generate the introduction
-    introduction = _chat_model().invoke([instructions] + [HumanMessage(content="Write the report introduction")])
+    introduction = _chat_model().invoke(
+        [SystemMessage(content=instructions), HumanMessage(content="Write the report introduction")]
+    )
 
     return {"introduction": introduction.content}
 
@@ -255,7 +255,9 @@ def write_conclusion(state: ResearchReportState):
     instructions = INTRO_CONCLUSION_INSTRUCTIONS.format(topic=topic, formatted_str_sections=memos_text)
 
     # Generate the conclusion
-    conclusion = _chat_model().invoke([instructions] + [HumanMessage(content="Write the report conclusion")])
+    conclusion = _chat_model().invoke(
+        [SystemMessage(content=instructions), HumanMessage(content="Write the report conclusion")]
+    )
 
     return {"conclusion": conclusion.content}
 
@@ -269,18 +271,13 @@ def assemble_report(state: ResearchReportState):
     introduction = state["introduction"]
     conclusion = state["conclusion"]
 
-    # Remove the "## Insights" header if it exists
+    # Remove the "## Insights" heading, and nothing else, if it is at the start
     if content.startswith("## Insights"):
-        content = content.strip("## Insights")
+        content = content[len("## Insights"):]
 
-    # Remove the "## Sources" header if it exists
-    if "## Sources" in content:
-        try:
-            content, sources = content.split("\n## Sources\n")
-        except:
-            sources = None
-    # If there is no "## Sources" header, set sources to None
-    else:
+    # Split off the "## Sources" section, if there is one
+    content, separator, sources = content.partition("\n## Sources\n")
+    if not separator:
         sources = None
 
     # Combine the introduction, content, and conclusion into a final report

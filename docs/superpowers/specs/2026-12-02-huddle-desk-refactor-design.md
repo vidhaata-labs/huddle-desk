@@ -283,5 +283,5 @@ A new branch off `main`, for example `refactor/providers-config-logging`. Commit
 1. **Google default model** (`GOOGLE_MODEL`): resolved, `gemini-3.8-flash` (stable, from the Google models page).
 2. **Groq default model** (`GROQ_MODEL`): resolved, `openai/gpt-oss-120b` (production, from the Groq models page). Structured-output support for both models is to be checked by the unit tests and the verification run.
 3. **Interview threads:** resolved, accepted by you. Threads started before the rename will not resume; a fresh run after the change is the path.
-4. **`finalize_report` bug.** `content.strip("## Insights")` removes any of the characters `#`, space, `I`, `n`, `s`, `i`, `g`, `h`, `t`, `e` from both ends of the text. It does not remove the prefix. Resolved: fix it. Remove only the `## Insights` heading prefix, not the characters in the set above.
+4. **`finalize_report` bug.** `content.strip("## Insights")` removes any of the characters `#`, space, `I`, `n`, `s`, `i`, `g`, `h`, `t` from both ends of the text. It does not remove the prefix. Resolved: fix it. Remove only the `## Insights` heading prefix, not the characters in the set above.
 5. **Search queries:** resolved, one shared query per turn, sent to every enabled provider.
