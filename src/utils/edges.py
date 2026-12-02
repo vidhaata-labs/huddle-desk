@@ -1,10 +1,11 @@
 from typing import Literal
 
 from dotenv import load_dotenv
-from langchain.messages import AIMessage
+from langchain.messages import AIMessage, HumanMessage
 from langgraph.graph import END
+from langgraph.types import Send
 
-from .states import GenerateAnalystsState, InterviewState
+from .states import GenerateAnalystsState, InterviewState, ResearchGraphState
 
 # Conditional Edges
 
@@ -38,3 +39,27 @@ def route_messages(state: InterviewState, name: str="expert") -> Literal["save_i
         return "save_interview"
 
     return "ask_question"
+
+# Initiate All Interviews
+def initiate_all_interviews(state: ResearchGraphState):
+    """
+    This is the map step where we run each interview in a sub-graph using Send API.
+    """
+
+    human_feedback = state.get("human_feedback")
+
+    if human_feedback:
+        # If there is human feedback, we need to regenerate the analysts and re-run the interviews
+        return "create_analysts"
+    else:
+        # If there is no human feedback, we can proceed to run the interviews
+        analysts = state.get("analysts")
+        topic = state.get("topic")
+        return [
+            Send("conduct_interview", {
+                "analyst": analyst.model_dump() if hasattr(analyst, "model_dump") else analyst,
+                "messages": [
+                    HumanMessage(content=f"So you said you were writing an article on {topic}."),
+                ],
+            }) for analyst in analysts
+        ]

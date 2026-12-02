@@ -9,8 +9,8 @@ from langchain_tavily import TavilySearch
 
 from .models import llm
 from .objects import Analyst, Perspectives, SearchQuery
-from .prompts import ANALYST_INSTRUCTIONS, QUESTION_INSTRUCTIONS, SEARCH_INSTRUCTIONS, ANSWER_INSTRUCTIONS, SECTION_WRITER_INSTRUCTIONS
-from .states import GenerateAnalystsState, InterviewState
+from .prompts import ANALYST_INSTRUCTIONS, QUESTION_INSTRUCTIONS, SEARCH_INSTRUCTIONS, ANSWER_INSTRUCTIONS, SECTION_WRITER_INSTRUCTIONS, REPORT_WRITER_INSTRUCTIONS, INTRO_CONCLUSION_INSTRUCTIONS
+from .states import GenerateAnalystsState, InterviewState, ResearchGraphState
 
 load_dotenv()
 
@@ -102,13 +102,15 @@ def search_web_1(state: InterviewState):
 
     # Search query
     structured_llm = llm.with_structured_output(SearchQuery)
-    search_query = structured_llm.invoke([SystemMessage(content=SEARCH_INSTRUCTIONS) + state["messages"]])
+    search_query = structured_llm.invoke(
+        [SystemMessage(content=SEARCH_INSTRUCTIONS), *state["messages"]]
+    )
 
     # Initialize Tavily Search
     tavily_search = TavilySearch(max_results=3)
     
     # Search the web
-    data = tavily_search.invoke(query=search_query.query)
+    data = tavily_search.invoke({"query": search_query.query})
 
     # Get the search results
     search_results = data.get("results", data)
@@ -131,7 +133,9 @@ def search_web_2(state: InterviewState):
 
     # Search query
     structured_llm = llm.with_structured_output(SearchQuery)
-    search_query = structured_llm.invoke([SystemMessage(content=SEARCH_INSTRUCTIONS) + state["messages"]])
+    search_query = structured_llm.invoke(
+        [SystemMessage(content=SEARCH_INSTRUCTIONS), *state["messages"]]
+    )
 
     # Initialize fastCRW Search
     crw_search = CrwClient()
@@ -145,7 +149,7 @@ def search_web_2(state: InterviewState):
     # Format the search results
     formatted_results = "\n\n---\n\n".join(
         [
-            f'<Document href="{result["url"]}"/>\n{result["content"]}\n</Document>'
+            f'<Document href="{result.get("url", "")}"/>\n{result.get("content") or result.get("snippet") or result.get("description", "")}\n</Document>'
             for result in search_results
         ]
     )
@@ -214,10 +218,120 @@ def write_section(state: InterviewState):
         focus=analyst.description
     )
 
-    # Generate section
-    section = llm.invoke([SystemMessage(content=system_message)] + 
-                         [HumanMessage(content=f"Use this source to write your section: {context}")])
+    # Generate section.
+    # This model thinks by default, and the shared client stops at 1024 tokens.
+    # Long interviews spend that budget on reasoning and return an empty answer.
+    section = llm.with_thinking_mode(enabled=False).invoke(
+        [
+            SystemMessage(content=system_message),
+            HumanMessage(content=f"Use this source to write your section: {context}"),
+        ],
+        max_tokens=4096,
+    )
 
-    return {"section": [section.content]}
+    content = section.content
+    if isinstance(content, list):
+        content = "".join(
+            block.get("text", "") if isinstance(block, dict) else str(block)
+            for block in content
+        )
+    text = (content or "").strip()
+    if not text:
+        text = (section.additional_kwargs.get("reasoning_content") or "").strip()
+
+    return {"section": [text]}
+
+# Write Report
+def write_report(state: ResearchGraphState):
+    """
+    Write the report
+    """
+    # Full set of sections
+    sections = state["sections"]
+    topic = state["topic"]
+
+    # Concat all sections together
+    formatted_str_sections = "\n\n".join([f"{section}" for section in sections])
+    
+    # Create a system message for report writer instructions
+    system_message = REPORT_WRITER_INSTRUCTIONS.format(topic=topic, context=formatted_str_sections)    
+
+    # Generate the report
+    report = llm.invoke([SystemMessage(content=system_message)]+[HumanMessage(content=f"Write a report based upon these memos.")]) 
+    
+    return {"content": report.content}
 
 
+# Write Introduction
+def write_introduction(state: ResearchGraphState):
+    """
+    Write the introduction for the conclusion.
+    """
+
+    # Get the data from the state
+    topic = state["topic"]
+    sections = state["sections"]
+
+    # Concat all sections together
+    formatted_str_sections = "\n\n".join([f"{section}" for section in sections])
+
+    # Create a system message for introduction and conclusion instructions
+    instructions = INTRO_CONCLUSION_INSTRUCTIONS.format(topic=topic, formatted_str_sections=formatted_str_sections)    
+
+    # Generate the introduction
+    introduction = llm.invoke([instructions]+[HumanMessage(content=f"Write the report introduction")]) 
+    
+    return {"introduction": introduction.content}
+
+
+def write_conclusion(state: ResearchGraphState):
+    """
+    Write the conclusion for the report.
+    """
+
+    # Get the data from the state
+    topic = state["topic"]
+    sections = state["sections"]
+
+    # Concat all sections together
+    formatted_str_sections = "\n\n".join([f"{section}" for section in sections])
+
+    # Create a system message for introduction and conclusion instructions
+    instructions = INTRO_CONCLUSION_INSTRUCTIONS.format(topic=topic, formatted_str_sections=formatted_str_sections)    
+
+    # Generate the conclusion
+    conclusion = llm.invoke([instructions]+[HumanMessage(content=f"Write the report conclusion")]) 
+    
+    return {"conclusion": conclusion.content}
+
+
+def finalize_report(state: ResearchGraphState):
+    """ The is the "reduce" step where we gather all the sections, combine them, and reflect on them to write the intro/conclusion """
+
+    # Get the data from the state
+    content = state["content"]
+    introduction = state["introduction"]
+    conclusion = state["conclusion"]
+    
+    # Remove the "## Insights" header if it exists
+    if content.startswith("## Insights"):
+        content = content.strip("## Insights")
+
+    # Remove the "## Sources" header if it exists
+    if "## Sources" in content:
+        try:
+            content, sources = content.split("\n## Sources\n")
+        except:
+            sources = None
+    # If there is no "## Sources" header, set sources to None
+    else:
+        sources = None
+
+    # Combine the introduction, content, and conclusion into a final report
+    final_report = introduction + "\n\n---\n\n" + content + "\n\n---\n\n" + conclusion
+    
+    # If there are sources, add them to the final report
+    if sources is not None:
+        final_report += "\n\n## Sources\n" + sources
+    
+    return {"final_report": final_report}
