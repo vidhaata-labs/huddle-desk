@@ -1,2 +1,220 @@
 # huddle-desk
-Huddles Desk | A LangGraph research assistant that turns a topic into a panel of analyst personas, lets you approve or revise them, interviews each analyst with Tavily web search, and merges the memos into a final Markdown report.
+
+![License: MIT](https://img.shields.io/badge/license-MIT-green.svg)
+![Python 3.13+](https://img.shields.io/badge/python-3.13+-blue.svg)
+![Package manager: uv](https://img.shields.io/badge/package_manager-uv-3478f6.svg)
+
+A LangGraph research assistant that turns a topic into a panel of analyst personas, lets you approve or revise them, interviews each analyst with web search, and merges the interview memos into a final Markdown report.
+
+The LLM provider (NVIDIA, Google or Groq) and the search providers (Tavily and fastCRW) are chosen with environment variables. Nothing in the code needs to change to switch them.
+
+## Project Structure
+
+```
+huddle-desk/
+├── pyproject.toml              # Project config, build backend and dev dependencies
+├── uv.lock                     # Locked dependency versions
+├── langgraph.json              # Registers the three graphs for `langgraph dev`
+├── .env.example                # Template for every setting (copy to .env)
+├── .env                        # Your local secrets (gitignored)
+├── .python-version             # Python 3.13
+├── logs/                       # Rolling log files (gitignored)
+├── docs/superpowers/           # Refactor design (specs/) and implementation plan (plans/)
+├── src/huddle_desk/            # Python package
+│   ├── __init__.py             # Package version
+│   ├── config.py               # Settings loaded once from environment variables
+│   ├── logging_setup.py        # Console and daily rolling file logging
+│   ├── llm.py                  # LLM router: NVIDIA, Google and Groq
+│   ├── tools.py                # Search tools: Tavily and fastCRW
+│   ├── search.py               # Runs the enabled search providers in parallel and merges results
+│   ├── objects.py              # Pydantic models: Analyst, AnalystPanel, SearchQuery
+│   ├── prompts.py              # Prompt templates
+│   ├── states.py               # LangGraph state schemas
+│   ├── routing.py              # Conditional edges and the Send fan-out
+│   ├── nodes.py                # Graph nodes
+│   └── graphs/
+│       ├── analyst_review.py   # Graph: analyst_review
+│       ├── analyst_interview.py# Graph: analyst_interview (one interview)
+│       └── research_report.py  # Graph: research_report (the full pipeline)
+└── tests/                      # Unit tests (no API calls)
+```
+
+## Architecture
+
+### Building blocks
+
+| Block | Where | Responsibility |
+|-------|-------|----------------|
+| Graphs | `graphs/` | Three compiled LangGraph graphs. `research_report` runs `analyst_interview` as a subgraph, once per analyst. |
+| Nodes | `nodes.py` | The steps: `generate_analysts`, `review_analysts`, `generate_question`, `search_web`, `generate_answer`, `write_section`, `write_report`, `write_introduction`, `write_conclusion`, `assemble_report`. Each is wrapped by `_logged`, which logs its start, duration and failures. |
+| Routing | `routing.py` | `route_after_review` (approve or revise the panel), `route_interview_turn` (ask again or write the memo), `dispatch_interviews` (fan out one interview per analyst with `Send`). |
+| State | `states.py` | `AnalystReviewState`, `AnalystInterviewState` (a `MessagesState`) and `ResearchReportState`. `search_results` and `memos` are reducers that append (`operator.add`). |
+| Output models | `objects.py` | `AnalystPanel` (the structured output of analyst generation), `Analyst`, and `SearchQuery`. |
+| LLM router | `llm.py` | `get_llm(settings)` builds the chat model for `LLM_PROVIDER` (`ChatNVIDIA`, `ChatGoogleGenerativeAI` or `ChatGroq`). `invoke_writer` applies the right token cap for each provider and NVIDIA thinking mode. |
+| Search tools | `tools.py` | `tavily_search` and `crw_search`, both `@tool` functions that return `{url, content}` items. |
+| Search router | `search.py` | `run_search` runs every provider in `SEARCH_PROVIDERS` concurrently, merges the results, and raises `SearchError` only if all of them fail. `format_documents` renders the results for the prompts. |
+| Config | `config.py` | `Settings` (a frozen dataclass). `get_settings()` calls `load_dotenv()` once, builds the settings, configures logging, and logs a summary without any keys. Bad values raise `ConfigError`, which names the variable. |
+| Logging | `logging_setup.py` | A console handler and a `TimedRotatingFileHandler` that rolls daily into `logs/huddle-desk.log`. |
+| Checkpoints | `langgraph.json` | `checkpointer.serde.allowed_msgpack_modules` allowlists `Analyst`, so saved state restores without a warning. |
+
+### LangGraph flow
+
+The diagrams below are drawn from the compiled graphs.
+
+**`research_report`** (the full pipeline):
+
+```mermaid
+flowchart TD
+    START([START]) --> GA[generate_analysts]
+    GA --> RA{{review_analysts: interrupt}}
+    RA -- "feedback given" --> GA
+    RA -- "approved: one Send per analyst" --> RI[[run_interview: analyst_interview subgraph]]
+    RI --> WR[write_report]
+    RI --> WI[write_introduction]
+    RI --> WC[write_conclusion]
+    WR --> AR[assemble_report]
+    WI --> AR
+    WC --> AR
+    AR --> END([END])
+```
+
+**`analyst_interview`** (one interview, run in parallel for each analyst):
+
+```mermaid
+flowchart TD
+    START([START]) --> GQ[generate_question]
+    GQ --> SW[search_web]
+    SW --> GAN[generate_answer]
+    GAN -- "answers < max_turns" --> GQ
+    GAN -- "answers >= max_turns" --> WS[write_section]
+    WS --> END([END])
+```
+
+**`analyst_review`** (generate and approve the panel on its own):
+
+```mermaid
+flowchart TD
+    START([START]) --> GA[generate_analysts]
+    GA --> RA{{review_analysts: interrupt}}
+    RA -- "feedback given" --> GA
+    RA -- "approved" --> END([END])
+```
+
+### Flow Summary
+
+1. **Panel** — `generate_analysts` asks the LLM for a panel of `max_analysts` analysts on the topic.
+2. **Review** — `review_analysts` pauses the run. Resuming with `yes` approves the panel. Resuming with any other text regenerates the panel with that feedback.
+3. **Fan-out** — `dispatch_interviews` starts one `analyst_interview` per analyst. They run in parallel.
+4. **Interview** — for each analyst, the expert is asked a question, `search_web` writes one search query and runs it on every provider in `SEARCH_PROVIDERS`, and `generate_answer` replies with the search results as context. This repeats until the expert has answered `MAX_TURNS` times.
+5. **Memo** — `write_section` turns the interview into a section memo. The memos from all analysts are collected in the report's state.
+6. **Writing** — `write_report` writes the body. `write_introduction` and `write_conclusion` run at the same time.
+7. **Assembly** — `assemble_report` removes the leading `## Insights` heading and combines the introduction, body, conclusion and sources into `final_report`.
+
+## Prerequisites
+
+- Python 3.13+ (the version is pinned in `.python-version`)
+- [uv](https://github.com/astral-sh/uv) for dependencies and running the project
+- API keys for the LLM provider you use, and for the search providers you enable:
+
+| Variable | Needed when | Get a key |
+|----------|-------------|-----------|
+| `NVIDIA_API_KEY` | `LLM_PROVIDER=nvidia` (the default) | https://build.nvidia.com/settings/api-keys |
+| `GOOGLE_API_KEY` | `LLM_PROVIDER=google` | https://aistudio.google.com/apikey |
+| `GROQ_API_KEY` | `LLM_PROVIDER=groq` | https://console.groq.com/keys |
+| `TAVILY_API_KEY` | `tavily` is in `SEARCH_PROVIDERS` (the default) | https://app.tavily.com/home |
+| `CRW_API_KEY` | `crw` is in `SEARCH_PROVIDERS` (the default) | https://fastcrw.com |
+
+`LANGSMITH_API_KEY` is optional. Set it to send traces to LangSmith.
+
+## Setup
+
+### 1. Clone the repository
+
+```bash
+git clone https://github.com/vidhaata-labs/huddle-desk.git
+cd huddle-desk
+```
+
+### 2. Create your `.env` file
+
+Copy the template and fill in the keys from the table above:
+
+```bash
+copy .env.example .env      # Windows
+cp .env.example .env        # macOS / Linux
+```
+
+`.env.example` lists every setting with its default. The main ones are:
+
+| Variable | Default | Purpose |
+|----------|---------|---------|
+| `LLM_PROVIDER` | `nvidia` | `nvidia`, `google` or `groq` |
+| `NVIDIA_MODEL` / `GOOGLE_MODEL` / `GROQ_MODEL` | `nvidia/nemotron-3-ultra-550b-a55b` / `gemini-3.8-flash` / `openai/gpt-oss-120b` | Model for each provider |
+| `LLM_TEMPERATURE` | `0` | Sampling temperature |
+| `SEARCH_PROVIDERS` | `tavily,crw` | Search providers that run in parallel for each interview turn |
+| `SEARCH_MAX_RESULTS` | `3` | Results requested from each provider |
+| `DEFAULT_MAX_ANALYSTS` | `3` | Panel size when the run input does not set `max_analysts` |
+| `MAX_TURNS` | `2` | Expert answers per interview when the run input does not set it |
+| `SECTION_MAX_TOKENS` / `REPORT_MAX_TOKENS` | `4096` / `8192` | Token caps for section memos and the report body |
+| `LOG_LEVEL` | `INFO` | `DEBUG` also logs prompts, search queries and answers |
+
+### 3. Install dependencies
+
+```bash
+uv sync
+```
+
+This installs the runtime dependencies and the dev group (pytest).
+
+## Running the Graphs
+
+### Start the LangGraph server
+
+```bash
+uv run langgraph dev
+```
+
+This starts a local server and prints a Studio link. Open the link to run the graphs in LangGraph Studio. `langgraph.json` registers three graphs: `analyst_review`, `analyst_interview` and `research_report`.
+
+### Run a research report
+
+Start a new run on `research_report` with an input like this:
+
+```json
+{
+  "topic": "The benefits and risks of remote work",
+  "max_analysts": 3
+}
+```
+
+The run pauses at `review_analysts` and shows the proposed analysts. Resume it with:
+
+- `yes` to approve the panel and continue, or
+- any other text to regenerate the panel with that text as feedback.
+
+When the run finishes, its output includes `final_report`, the Markdown report.
+
+### Run only the analyst review
+
+`analyst_review` runs the first two steps on their own: it generates the panel and pauses for review. Its input is the same as above.
+
+## Running Tests
+
+```bash
+uv run pytest tests/ -q
+```
+
+The unit tests cover configuration, logging, the LLM and search routers, the graph wiring, the interview loop and the review interrupt. They make no API calls, so they run without keys.
+
+## Logging
+
+Logs go to two places:
+
+- **Console** — the level set by `LOG_LEVEL`.
+- **`logs/huddle-desk.log`** — rolls over at midnight. The last `LOG_RETENTION_DAYS` files (default 7) are kept.
+
+Each node logs its start, its duration, and any failure with a traceback. Search providers log a warning when they fail. Set `LOG_LEVEL=DEBUG` in `.env` to also log prompts, search queries and answers.
+
+## License
+
+This project is licensed under the MIT License. See the [LICENSE](LICENSE) file for details.
