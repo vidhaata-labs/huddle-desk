@@ -1,4 +1,4 @@
-# huddle-desk
+# Huddle Desk
 
 ![License: MIT](https://img.shields.io/badge/license-MIT-green.svg)
 ![Python 3.13+](https://img.shields.io/badge/python-3.13+-blue.svg)
