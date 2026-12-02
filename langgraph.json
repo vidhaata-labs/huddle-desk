@@ -1,9 +1,9 @@
 {
-  "dependencies": [".", "./src"],
+  "dependencies": ["."],
   "graphs": {
-    "create_analysts": "./src/create_analysts.py:graph",
-    "answer_questions": "./src/answer_questions.py:graph",
-    "research_agent": "./src/research_agent.py:graph"
+    "analyst_review": "./src/huddle_desk/graphs/analyst_review.py:graph",
+    "analyst_interview": "./src/huddle_desk/graphs/analyst_interview.py:graph",
+    "research_report": "./src/huddle_desk/graphs/research_report.py:graph"
   },
   "env": ".env",
   "python_version": "3.13"
