@@ -63,7 +63,7 @@ def generate_analysts(state: AnalystReviewState):
 
     # Fetch the details from the state
     topic = state["topic"]
-    max_analysts = state["max_analysts"]
+    max_analysts = state.get("max_analysts", get_settings().default_max_analysts)
     human_feedback = state.get("human_feedback", "")
 
     # Enforce structured output from the llm

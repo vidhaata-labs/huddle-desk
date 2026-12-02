@@ -39,3 +39,42 @@ def test_introduction_uses_a_system_message(monkeypatch):
     monkeypatch.setattr(nodes, "_chat_model", lambda: chat)
     nodes.write_introduction({"topic": "t", "memos": []})
     assert isinstance(chat.seen[0], SystemMessage)
+
+
+class _PanelChat:
+    """Fake chat model whose structured output records the system prompt it was given."""
+
+    def __init__(self):
+        self.system = None
+
+    def with_structured_output(self, schema):
+        chat = self
+
+        class _Structured:
+            def invoke(self, messages):
+                chat.system = messages[0].content
+                return schema(analysts=[])
+
+        return _Structured()
+
+
+def test_generate_analysts_uses_default_when_input_omits_max_analysts(monkeypatch):
+    from huddle_desk import config
+    monkeypatch.setenv("DEFAULT_MAX_ANALYSTS", "4")
+    config.get_settings.cache_clear()
+    chat = _PanelChat()
+    monkeypatch.setattr(nodes, "_chat_model", lambda: chat)
+    nodes.generate_analysts({"topic": "t"})
+    assert "top 4 themes" in chat.system
+    config.get_settings.cache_clear()
+
+
+def test_generate_analysts_prefers_input_max_analysts(monkeypatch):
+    from huddle_desk import config
+    monkeypatch.setenv("DEFAULT_MAX_ANALYSTS", "4")
+    config.get_settings.cache_clear()
+    chat = _PanelChat()
+    monkeypatch.setattr(nodes, "_chat_model", lambda: chat)
+    nodes.generate_analysts({"topic": "t", "max_analysts": 2})
+    assert "top 2 themes" in chat.system
+    config.get_settings.cache_clear()
