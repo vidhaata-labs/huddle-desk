@@ -13,6 +13,7 @@ def test_defaults():
     assert s.llm_temperature == 0.0
     assert s.section_thinking_enabled is False
     assert s.section_max_tokens == 4096
+    assert s.report_max_tokens == 8192
     assert s.search_providers == ("tavily", "crw")
     assert s.search_max_results == 3
     assert s.crw_api_url is None

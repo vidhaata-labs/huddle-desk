@@ -8,7 +8,7 @@ from langgraph.errors import GraphBubbleUp
 from langgraph.types import interrupt
 
 from huddle_desk.config import get_settings
-from huddle_desk.llm import get_llm, invoke_section
+from huddle_desk.llm import get_llm, invoke_writer
 from huddle_desk.objects import Analyst, AnalystPanel, SearchQuery
 from huddle_desk.prompts import (
     ANALYST_INSTRUCTIONS,
@@ -51,6 +51,17 @@ def _logged(node):
 def _chat_model() -> BaseChatModel:
     """The chat model for the provider configured in LLM_PROVIDER."""
     return get_llm(get_settings())
+
+
+def _message_text(message) -> str:
+    """The text of a model reply, joining content blocks when the reply is a list."""
+    content = message.content
+    if isinstance(content, list):
+        content = "".join(
+            block.get("text", "") if isinstance(block, dict) else str(block)
+            for block in content
+        )
+    return (content or "").strip()
 
 
 # Nodes
@@ -216,8 +227,8 @@ def write_section(state: AnalystInterviewState):
         focus=analyst.description
     )
 
-    # Generate section. Thinking and the token cap come from settings; see invoke_section.
-    section = invoke_section(
+    # Generate section. Thinking and the token cap come from settings; see invoke_writer.
+    section = invoke_writer(
         _chat_model(),
         [
             SystemMessage(content=system_message),
@@ -226,13 +237,7 @@ def write_section(state: AnalystInterviewState):
         get_settings(),
     )
 
-    content = section.content
-    if isinstance(content, list):
-        content = "".join(
-            block.get("text", "") if isinstance(block, dict) else str(block)
-            for block in content
-        )
-    text = (content or "").strip()
+    text = _message_text(section)
     if not text:
         text = (section.additional_kwargs.get("reasoning_content") or "").strip()
 
@@ -257,11 +262,25 @@ def write_report(state: ResearchReportState):
     # Create a system message for report writer instructions
     system_message = REPORT_WRITER_INSTRUCTIONS.format(topic=topic, context=memos_text)
 
-    # Generate the report
-    report = _chat_model().invoke([SystemMessage(content=system_message)] + [HumanMessage(content="Write a report based upon these memos.")])
-    logger.info("write_report: memos=%d chars=%d", len(memos), len(str(report.content)))
+    # Generate the report. A report is much longer than a section, so it gets REPORT_MAX_TOKENS.
+    settings = get_settings()
+    report = invoke_writer(
+        _chat_model(),
+        [SystemMessage(content=system_message), HumanMessage(content="Write a report based upon these memos.")],
+        settings,
+        max_tokens=settings.report_max_tokens,
+    )
+    text = _message_text(report)
+    if not text:
+        # Fail loudly: an empty body used to be written silently into the final report.
+        raise RuntimeError(
+            f"write_report returned an empty body (provider={settings.llm_provider}, "
+            f"max_tokens={settings.report_max_tokens}); raise REPORT_MAX_TOKENS, "
+            "or set SECTION_THINKING_ENABLED=false on NVIDIA"
+        )
+    logger.info("write_report: memos=%d chars=%d", len(memos), len(text))
 
-    return {"content": report.content}
+    return {"content": text}
 
 
 # Write introduction

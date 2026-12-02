@@ -51,14 +51,24 @@ def get_llm(settings: Settings) -> BaseChatModel:
     return model
 
 
-def invoke_section(chat_model: BaseChatModel, messages: list[BaseMessage], settings: Settings) -> AIMessage:
-    """Invoke the model for a section memo, capped at SECTION_MAX_TOKENS.
+def invoke_writer(
+    chat_model: BaseChatModel,
+    messages: list[BaseMessage],
+    settings: Settings,
+    max_tokens: int | None = None,
+) -> AIMessage:
+    """Invoke the model for a writing step, capped at ``max_tokens`` (default SECTION_MAX_TOKENS).
 
-    Thinking mode is an NVIDIA option; other providers ignore it, with a warning.
+    The cap covers the model's reasoning as well as its answer on NVIDIA, so a cap that is too
+    small returns an empty answer. Thinking mode is an NVIDIA option, controlled by
+    SECTION_THINKING_ENABLED; other providers ignore it, with a warning.
     """
+    cap = settings.section_max_tokens if max_tokens is None else max_tokens
+
     if settings.llm_provider == "nvidia":
         thinking_model = chat_model.with_thinking_mode(enabled=settings.section_thinking_enabled)
-        return thinking_model.bind(max_tokens=settings.section_max_tokens).invoke(messages)
+        # NVIDIA's client names its cap max_completion_tokens; max_tokens is a deprecated alias.
+        return thinking_model.bind(max_completion_tokens=cap).invoke(messages)
 
     if settings.section_thinking_enabled:
         logger.warning(
@@ -66,4 +76,4 @@ def invoke_section(chat_model: BaseChatModel, messages: list[BaseMessage], setti
             settings.llm_provider,
         )
     cap_name = "max_output_tokens" if settings.llm_provider == "google" else "max_tokens"
-    return chat_model.bind(**{cap_name: settings.section_max_tokens}).invoke(messages)
+    return chat_model.bind(**{cap_name: cap}).invoke(messages)

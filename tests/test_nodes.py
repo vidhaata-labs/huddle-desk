@@ -1,3 +1,4 @@
+import pytest
 from langchain_core.messages import AIMessage, SystemMessage
 from huddle_desk import nodes
 
@@ -77,4 +78,47 @@ def test_generate_analysts_prefers_input_max_analysts(monkeypatch):
     monkeypatch.setattr(nodes, "_chat_model", lambda: chat)
     nodes.generate_analysts({"topic": "t", "max_analysts": 2})
     assert "top 2 themes" in chat.system
+    config.get_settings.cache_clear()
+
+
+class _ReportChat:
+    """Fake NVIDIA-style chat model for write_report: records thinking and token-cap settings."""
+
+    def __init__(self, text):
+        self.text = text
+        self.calls = []
+
+    def with_thinking_mode(self, enabled):
+        self.calls.append(("thinking", enabled))
+        return self
+
+    def bind(self, **kwargs):
+        self.calls.append(("bind", kwargs))
+        return self
+
+    def invoke(self, messages):
+        from langchain_core.messages import AIMessage
+        return AIMessage(content=self.text)
+
+
+def test_write_report_uses_report_token_cap_and_thinking_off(monkeypatch):
+    from huddle_desk import config
+    monkeypatch.setenv("LLM_PROVIDER", "nvidia")
+    config.get_settings.cache_clear()
+    chat = _ReportChat("## Insights\n\nA report body.")
+    monkeypatch.setattr(nodes, "_chat_model", lambda: chat)
+    out = nodes.write_report({"topic": "t", "memos": ["m1"]})
+    assert ("thinking", False) in chat.calls
+    assert ("bind", {"max_completion_tokens": 8192}) in chat.calls
+    assert out["content"] == "## Insights\n\nA report body."
+    config.get_settings.cache_clear()
+
+
+def test_write_report_fails_loudly_on_empty_body(monkeypatch):
+    from huddle_desk import config
+    monkeypatch.setenv("LLM_PROVIDER", "nvidia")
+    config.get_settings.cache_clear()
+    monkeypatch.setattr(nodes, "_chat_model", lambda: _ReportChat(""))
+    with pytest.raises(RuntimeError, match="empty"):
+        nodes.write_report({"topic": "t", "memos": ["m1"]})
     config.get_settings.cache_clear()

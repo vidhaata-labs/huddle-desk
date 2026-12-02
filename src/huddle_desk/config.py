@@ -36,6 +36,7 @@ class Settings:
     llm_temperature: float
     section_thinking_enabled: bool
     section_max_tokens: int
+    report_max_tokens: int
     search_providers: tuple[str, ...]
     search_max_results: int
     crw_api_url: str | None
@@ -72,6 +73,7 @@ class Settings:
             llm_temperature=float(get("LLM_TEMPERATURE", "0")),
             section_thinking_enabled=_bool("SECTION_THINKING_ENABLED", get("SECTION_THINKING_ENABLED", "false")),
             section_max_tokens=int(get("SECTION_MAX_TOKENS", "4096")),
+            report_max_tokens=int(get("REPORT_MAX_TOKENS", "8192")),
             search_providers=search_providers,
             search_max_results=int(get("SEARCH_MAX_RESULTS", "3")),
             crw_api_url=get("CRW_API_URL"),

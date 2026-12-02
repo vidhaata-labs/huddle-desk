@@ -45,15 +45,22 @@ def test_each_provider_builds_with_its_class():
 def test_nvidia_section_turns_thinking_off_and_caps_tokens():
     model = RecordingModel()
     settings = Settings.from_env({"LLM_PROVIDER": "nvidia", "SECTION_MAX_TOKENS": "1234"})
-    llm.invoke_section(model, [HumanMessage(content="x")], settings)
+    llm.invoke_writer(model, [HumanMessage(content="x")], settings)
     assert ("thinking", False) in model.calls
-    assert ("bind", {"max_tokens": 1234}) in model.calls
+    assert ("bind", {"max_completion_tokens": 1234}) in model.calls
 
 
 def test_thinking_requested_on_groq_logs_warning_and_is_ignored(caplog):
     model = RecordingModel()
     settings = Settings.from_env({"LLM_PROVIDER": "groq", "SECTION_THINKING_ENABLED": "true"})
     with caplog.at_level(logging.WARNING, logger="huddle_desk.llm"):
-        llm.invoke_section(model, [HumanMessage(content="x")], settings)
+        llm.invoke_writer(model, [HumanMessage(content="x")], settings)
     assert not any(c[0] == "thinking" for c in model.calls)
     assert any("thinking" in r.message.lower() for r in caplog.records)
+
+
+def test_writer_accepts_an_explicit_token_cap():
+    model = RecordingModel()
+    settings = Settings.from_env({"LLM_PROVIDER": "nvidia", "SECTION_MAX_TOKENS": "1234"})
+    llm.invoke_writer(model, [HumanMessage(content="x")], settings, max_tokens=8192)
+    assert ("bind", {"max_completion_tokens": 8192}) in model.calls
