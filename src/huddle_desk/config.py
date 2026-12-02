@@ -117,4 +117,12 @@ def get_settings() -> Settings:
     load_dotenv()
     settings = Settings.from_env(os.environ)
     configure_logging(settings)
+    model = {"nvidia": settings.nvidia_model, "google": settings.google_model, "groq": settings.groq_model}
+    logger.info(
+        "settings: llm_provider=%s llm_model=%s search_providers=%s log_level=%s",
+        settings.llm_provider,
+        model[settings.llm_provider],
+        ",".join(settings.search_providers),
+        settings.log_level,
+    )
     return settings

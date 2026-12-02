@@ -1,5 +1,10 @@
+import functools
+import logging
+import time
+
 from langchain.messages import HumanMessage, SystemMessage
 from langchain_core.language_models import BaseChatModel
+from langgraph.errors import GraphBubbleUp
 from langgraph.types import interrupt
 
 from huddle_desk.config import get_settings
@@ -17,6 +22,31 @@ from huddle_desk.prompts import (
 from huddle_desk.search import format_documents, run_search
 from huddle_desk.states import EXPERT_NAME, AnalystInterviewState, AnalystReviewState, ResearchReportState
 
+logger = logging.getLogger(__name__)
+
+
+def _logged(node):
+    """Log a node's start, finish (with duration) and failure, then re-raise.
+
+    GraphBubbleUp is how LangGraph pauses for human input; it is re-raised without logging.
+    """
+
+    @functools.wraps(node)
+    def wrapper(state, *args, **kwargs):
+        logger.info("node %s: start", node.__name__)
+        started = time.perf_counter()
+        try:
+            result = node(state, *args, **kwargs)
+        except GraphBubbleUp:
+            raise
+        except Exception:
+            logger.exception("node %s: failed", node.__name__)
+            raise
+        logger.info("node %s: done in %.2fs", node.__name__, time.perf_counter() - started)
+        return result
+
+    return wrapper
+
 
 def _chat_model() -> BaseChatModel:
     """The chat model for the provider configured in LLM_PROVIDER."""
@@ -25,6 +55,7 @@ def _chat_model() -> BaseChatModel:
 
 # Nodes
 # Generate analysts
+@_logged
 def generate_analysts(state: AnalystReviewState):
     """
     Generate the analyst panel.
@@ -44,6 +75,7 @@ def generate_analysts(state: AnalystReviewState):
         human_feedback=human_feedback,
         max_analysts=max_analysts,
     )
+    logger.debug("generate_analysts prompt: %s", system_message)
 
     # Generate analysts
     panel = structured_llm.invoke(
@@ -52,10 +84,12 @@ def generate_analysts(state: AnalystReviewState):
             HumanMessage(content="Generate the set of analysts."),
         ]
     )
+    logger.info("generate_analysts: requested=%s produced=%d", max_analysts, len(panel.analysts))
     return {"analysts": panel.analysts}
 
 
 # Review analysts
+@_logged
 def review_analysts(state: AnalystReviewState):
     """
     This is where the human gives feedback about the analysts given.
@@ -75,12 +109,16 @@ def review_analysts(state: AnalystReviewState):
     if isinstance(feedback, str):
         feedback = feedback.strip()
         if feedback and feedback.lower() not in ["yes", "perfect", "continue", "okay"]:
+            logger.info("review_analysts: revision requested")
+            logger.debug("review_analysts feedback: %s", feedback)
             return {"human_feedback": feedback}
 
+    logger.info("review_analysts: panel approved")
     return {"human_feedback": None}
 
 
 # Generate question
+@_logged
 def generate_question(state: AnalystInterviewState):
     """
     Generate the next interview question.
@@ -102,11 +140,14 @@ def generate_question(state: AnalystInterviewState):
 
     # Generate question
     question = _chat_model().invoke([SystemMessage(content=system_message)] + messages)
+    logger.info("generate_question: analyst=%s turn=%d", analyst.name, len(messages))
+    logger.debug("generate_question text: %s", question.content)
 
     return {"messages": [question]}
 
 
 # Search web
+@_logged
 def search_web(state: AnalystInterviewState):
     """
     Write one search query for the latest question and search every enabled provider with it.
@@ -118,11 +159,13 @@ def search_web(state: AnalystInterviewState):
     )
 
     results = run_search(search_query.query, get_settings())
+    logger.info("search_web: results=%d", len(results))
 
     return {"search_results": [format_documents(results)]}
 
 
 # Generate answer
+@_logged
 def generate_answer(state: AnalystInterviewState):
     """
     Generate the expert's answer to a question.
@@ -147,12 +190,15 @@ def generate_answer(state: AnalystInterviewState):
 
     # Name the message as if it is comming from an expert
     answer.name = EXPERT_NAME
+    logger.info("generate_answer: analyst=%s chars=%d", analyst.name, len(str(answer.content)))
+    logger.debug("generate_answer text: %s", answer.content)
 
     # Append the answer to the state
     return {"messages": [answer]}
 
 
 # Write section
+@_logged
 def write_section(state: AnalystInterviewState):
     """
     Write one section memo from the interview's search results.
@@ -190,10 +236,13 @@ def write_section(state: AnalystInterviewState):
     if not text:
         text = (section.additional_kwargs.get("reasoning_content") or "").strip()
 
+    logger.info("write_section: analyst=%s memo_chars=%d", analyst.name, len(text))
+    logger.debug("write_section memo: %s", text)
     return {"memos": [text]}
 
 
 # Write report
+@_logged
 def write_report(state: ResearchReportState):
     """
     Write the report
@@ -210,11 +259,13 @@ def write_report(state: ResearchReportState):
 
     # Generate the report
     report = _chat_model().invoke([SystemMessage(content=system_message)] + [HumanMessage(content="Write a report based upon these memos.")])
+    logger.info("write_report: memos=%d chars=%d", len(memos), len(str(report.content)))
 
     return {"content": report.content}
 
 
 # Write introduction
+@_logged
 def write_introduction(state: ResearchReportState):
     """
     Write the introduction for the report.
@@ -234,11 +285,13 @@ def write_introduction(state: ResearchReportState):
     introduction = _chat_model().invoke(
         [SystemMessage(content=instructions), HumanMessage(content="Write the report introduction")]
     )
+    logger.info("write_introduction: chars=%d", len(str(introduction.content)))
 
     return {"introduction": introduction.content}
 
 
 # Write conclusion
+@_logged
 def write_conclusion(state: ResearchReportState):
     """
     Write the conclusion for the report.
@@ -258,11 +311,13 @@ def write_conclusion(state: ResearchReportState):
     conclusion = _chat_model().invoke(
         [SystemMessage(content=instructions), HumanMessage(content="Write the report conclusion")]
     )
+    logger.info("write_conclusion: chars=%d", len(str(conclusion.content)))
 
     return {"conclusion": conclusion.content}
 
 
 # Assemble report
+@_logged
 def assemble_report(state: ResearchReportState):
     """ The "reduce" step: gather the sections, combine them, and add the intro and conclusion """
 
@@ -287,4 +342,5 @@ def assemble_report(state: ResearchReportState):
     if sources is not None:
         final_report += "\n\n## Sources\n" + sources
 
+    logger.info("assemble_report: chars=%d sources=%s", len(final_report), sources is not None)
     return {"final_report": final_report}
