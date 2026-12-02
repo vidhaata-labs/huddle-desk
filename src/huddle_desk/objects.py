@@ -12,8 +12,8 @@ class Analyst (BaseModel):
     def persona(self) -> str:
         return f"Name: {self.name}\nRole: {self.role}\nAffiliation: {self.affiliation}\nDescription: {self.description}"
 
-# The Perspectives class
-class Perspectives (BaseModel):
+# The AnalystPanel class (the list of analysts the model returns)
+class AnalystPanel (BaseModel):
     analysts: List[Analyst] = Field(description="The comprehensive list of analysts with their roles and affiliations.")
 
 # The Search Query class

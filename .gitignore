@@ -221,3 +221,6 @@ __marimo__/
 
 # Streamlit
 .streamlit/secrets.toml
+
+# Rolling log files (see src/huddle_desk/logging_setup.py)
+logs/
