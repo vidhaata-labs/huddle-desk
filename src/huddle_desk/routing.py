@@ -33,11 +33,7 @@ def route_interview_turn(state: AnalystInterviewState) -> Literal["generate_ques
 
 
 def dispatch_interviews(state: ResearchReportState):
-    """Fan out one interview per analyst with Send; regenerate the analysts when feedback was given."""
-    if state.get("human_feedback"):
-        logger.info("dispatch_interviews: regenerating analysts")
-        return "generate_analysts"
-
+    """Fan out one interview per analyst with Send. Runs once the review subgraph has approved the panel."""
     analysts = state.get("analysts")
     topic = state.get("topic")
     logger.info("dispatch_interviews: interviews=%d", len(analysts))

@@ -45,7 +45,7 @@ huddle-desk/
 
 | Block | Where | Responsibility |
 |-------|-------|----------------|
-| Graphs | `graphs/` | Three compiled LangGraph graphs. `research_report` runs `analyst_interview` as a subgraph, once per analyst. |
+| Graphs | `graphs/` | Three compiled LangGraph graphs. `research_report` runs `analyst_review` as a subgraph, then `analyst_interview` as a subgraph once per analyst. |
 | Nodes | `nodes.py` | The steps: `generate_analysts`, `review_analysts`, `generate_question`, `search_web`, `generate_answer`, `write_section`, `write_report`, `write_introduction`, `write_conclusion`, `assemble_report`. Each is wrapped by `_logged`, which logs its start, duration and failures. |
 | Routing | `routing.py` | `route_after_review` (approve or revise the panel), `route_interview_turn` (ask again or write the memo), `dispatch_interviews` (fan out one interview per analyst with `Send`). |
 | State | `states.py` | `AnalystReviewState`, `AnalystInterviewState` (a `MessagesState`) and `ResearchReportState`. `search_results` and `memos` are reducers that append (`operator.add`). |
@@ -65,10 +65,8 @@ The diagrams below are drawn from the compiled graphs.
 
 ```mermaid
 flowchart TD
-    START([START]) --> GA[generate_analysts]
-    GA --> RA{{review_analysts: interrupt}}
-    RA -- "feedback given" --> GA
-    RA -- "approved: one Send per analyst" --> RI[[run_interview: analyst_interview subgraph]]
+    START([START]) --> RP[[review_panel: analyst_review subgraph]]
+    RP -- "approved: one Send per analyst" --> RI[[run_interview: analyst_interview subgraph]]
     RI --> WR[write_report]
     RI --> WI[write_introduction]
     RI --> WC[write_conclusion]
@@ -102,13 +100,12 @@ flowchart TD
 
 ### Flow Summary
 
-1. **Panel** — `generate_analysts` asks the LLM for a panel of `max_analysts` analysts on the topic.
-2. **Review** — `review_analysts` pauses the run. Resuming with `yes` approves the panel. Resuming with any other text regenerates the panel with that feedback.
-3. **Fan-out** — `dispatch_interviews` starts one `analyst_interview` per analyst. They run in parallel.
-4. **Interview** — for each analyst, the expert is asked a question, `search_web` writes one search query and runs it on every provider in `SEARCH_PROVIDERS`, and `generate_answer` replies with the search results as context. This repeats until the expert has answered `MAX_TURNS` times.
-5. **Memo** — `write_section` turns the interview into a section memo. The memos from all analysts are collected in the report's state.
-6. **Writing** — `write_report` writes the body. `write_introduction` and `write_conclusion` run at the same time.
-7. **Assembly** — `assemble_report` removes the leading `## Insights` heading and combines the introduction, body, conclusion and sources into `final_report`.
+1. **Panel and review** — the `analyst_review` subgraph runs `generate_analysts`, which asks the LLM for a panel of `max_analysts` analysts on the topic. Then `review_analysts` pauses the run. Resuming with `yes` approves the panel. Resuming with any other text regenerates the panel with that feedback, inside the subgraph.
+2. **Fan-out** — `dispatch_interviews` starts one `analyst_interview` per analyst. They run in parallel.
+3. **Interview** — for each analyst, the expert is asked a question, `search_web` writes one search query and runs it on every provider in `SEARCH_PROVIDERS`, and `generate_answer` replies with the search results as context. This repeats until the expert has answered `MAX_TURNS` times.
+4. **Memo** — `write_section` turns the interview into a section memo. The memos from all analysts are collected in the report's state.
+5. **Writing** — `write_report` writes the body. `write_introduction` and `write_conclusion` run at the same time.
+6. **Assembly** — `assemble_report` removes the leading `## Insights` heading and combines the introduction, body, conclusion and sources into `final_report`.
 
 ## Prerequisites
 
