@@ -6,7 +6,7 @@ from huddle_desk import nodes, routing
 from huddle_desk.config import get_settings
 from huddle_desk.graphs.analyst_interview import graph as interview_graph
 from huddle_desk.objects import SearchQuery
-from huddle_desk.states import ResearchReportState
+from huddle_desk.states import ResearchPipelineState
 
 
 def test_route_stops_after_max_turns():
@@ -56,14 +56,14 @@ def test_bug_memos_reach_the_parent_graph(monkeypatch):
 
     analyst = {"affiliation": "X", "name": "A", "role": "R", "description": "D"}
 
-    def fan_out(state: ResearchReportState):
+    def fan_out(state: ResearchPipelineState):
         # Same shape as routing.dispatch_interviews: one Send per analyst.
         return [Send("run_interview", {
             "analyst": analyst,
             "messages": [HumanMessage(content="So you said you were writing an article on t.")],
         })]
 
-    builder = StateGraph(ResearchReportState)
+    builder = StateGraph(ResearchPipelineState)
     builder.add_node("run_interview", interview_graph)
     builder.add_conditional_edges(START, fan_out, ["run_interview"])
     builder.add_edge("run_interview", END)

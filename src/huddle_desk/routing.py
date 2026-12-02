@@ -6,7 +6,7 @@ from langgraph.graph import END
 from langgraph.types import Send
 
 from huddle_desk.config import get_settings
-from huddle_desk.states import EXPERT_NAME, AnalystInterviewState, AnalystReviewState, ResearchReportState
+from huddle_desk.states import EXPERT_NAME, AnalystInterviewState, AnalystReviewState, ResearchPipelineState
 
 logger = logging.getLogger(__name__)
 
@@ -32,7 +32,7 @@ def route_interview_turn(state: AnalystInterviewState) -> Literal["generate_ques
     return "generate_question"
 
 
-def dispatch_interviews(state: ResearchReportState):
+def dispatch_interviews(state: ResearchPipelineState):
     """Fan out one interview per analyst with Send. Runs once the review subgraph has approved the panel."""
     analysts = state.get("analysts")
     topic = state.get("topic")

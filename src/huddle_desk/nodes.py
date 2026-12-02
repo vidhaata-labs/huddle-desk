@@ -20,7 +20,7 @@ from huddle_desk.prompts import (
     SEARCH_INSTRUCTIONS,
 )
 from huddle_desk.search import format_documents, run_search
-from huddle_desk.states import EXPERT_NAME, AnalystInterviewState, AnalystReviewState, ResearchReportState
+from huddle_desk.states import EXPERT_NAME, AnalystInterviewState, AnalystReviewState, ReportWriterState
 
 logger = logging.getLogger(__name__)
 
@@ -248,7 +248,7 @@ def write_section(state: AnalystInterviewState):
 
 # Write report
 @_logged
-def write_report(state: ResearchReportState):
+def write_report(state: ReportWriterState):
     """
     Write the report
     """
@@ -285,7 +285,7 @@ def write_report(state: ResearchReportState):
 
 # Write introduction
 @_logged
-def write_introduction(state: ResearchReportState):
+def write_introduction(state: ReportWriterState):
     """
     Write the introduction for the report.
     """
@@ -311,7 +311,7 @@ def write_introduction(state: ResearchReportState):
 
 # Write conclusion
 @_logged
-def write_conclusion(state: ResearchReportState):
+def write_conclusion(state: ReportWriterState):
     """
     Write the conclusion for the report.
     """
@@ -337,7 +337,7 @@ def write_conclusion(state: ResearchReportState):
 
 # Assemble report
 @_logged
-def assemble_report(state: ResearchReportState):
+def assemble_report(state: ReportWriterState):
     """ The "reduce" step: gather the sections, combine them, and add the intro and conclusion """
 
     # Get the data from the state

@@ -35,7 +35,8 @@ huddle-desk/
 │   └── graphs/
 │       ├── analyst_review.py   # Graph: analyst_review
 │       ├── analyst_interview.py# Graph: analyst_interview (one interview)
-│       └── research_report.py  # Graph: research_report (the full pipeline)
+│       ├── report_writer.py    # Graph: report_writer (body, introduction, conclusion and assembly)
+│       └── research_pipeline.py# Graph: research_pipeline (the full pipeline)
 └── tests/                      # Unit tests (no API calls)
 ```
 
@@ -45,10 +46,10 @@ huddle-desk/
 
 | Block | Where | Responsibility |
 |-------|-------|----------------|
-| Graphs | `graphs/` | Three compiled LangGraph graphs. `research_report` runs `analyst_review` as a subgraph, then `analyst_interview` as a subgraph once per analyst. |
+| Graphs | `graphs/` | Four compiled LangGraph graphs. `research_pipeline` runs `analyst_review` as a subgraph, then `analyst_interview` as a subgraph once per analyst, then `report_writer` as a subgraph. `report_writer` takes only `topic` and `memos` in, and returns only `final_report`. |
 | Nodes | `nodes.py` | The steps: `generate_analysts`, `review_analysts`, `generate_question`, `search_web`, `generate_answer`, `write_section`, `write_report`, `write_introduction`, `write_conclusion`, `assemble_report`. Each is wrapped by `_logged`, which logs its start, duration and failures. |
 | Routing | `routing.py` | `route_after_review` (approve or revise the panel), `route_interview_turn` (ask again or write the memo), `dispatch_interviews` (fan out one interview per analyst with `Send`). |
-| State | `states.py` | `AnalystReviewState`, `AnalystInterviewState` (a `MessagesState`) and `ResearchReportState`. `search_results` and `memos` are reducers that append (`operator.add`). |
+| State | `states.py` | `AnalystReviewState`, `AnalystInterviewState` (a `MessagesState`), `ReportWriterState` with its `ReportWriterInput` and `ReportWriterOutput` schemas, and `ResearchPipelineState`. `search_results` and `memos` are reducers that append (`operator.add`). |
 | Output models | `objects.py` | `AnalystPanel` (the structured output of analyst generation), `Analyst`, and `SearchQuery`. |
 | LLM router | `llm.py` | `get_llm(settings)` builds the chat model for `LLM_PROVIDER` (`ChatNVIDIA`, `ChatGoogleGenerativeAI` or `ChatGroq`). `invoke_writer` applies the right token cap for each provider and NVIDIA thinking mode. |
 | Search tools | `tools.py` | `tavily_search` and `crw_search`, both `@tool` functions that return `{url, content}` items. |
@@ -61,19 +62,14 @@ huddle-desk/
 
 The diagrams below are drawn from the compiled graphs.
 
-**`research_report`** (the full pipeline):
+**`analyst_review`** (generate and approve the panel on its own):
 
 ```mermaid
 flowchart TD
-    START([START]) --> RP[[review_panel: analyst_review subgraph]]
-    RP -- "approved: one Send per analyst" --> RI[[run_interview: analyst_interview subgraph]]
-    RI --> WR[write_report]
-    RI --> WI[write_introduction]
-    RI --> WC[write_conclusion]
-    WR --> AR[assemble_report]
-    WI --> AR
-    WC --> AR
-    AR --> END([END])
+    START([START]) --> GA[generate_analysts]
+    GA --> RA{{review_analysts: interrupt}}
+    RA -- "feedback given" --> GA
+    RA -- "approved" --> END([END])
 ```
 
 **`analyst_interview`** (one interview, run in parallel for each analyst):
@@ -88,14 +84,27 @@ flowchart TD
     WS --> END([END])
 ```
 
-**`analyst_review`** (generate and approve the panel on its own):
+**`report_writer`** (the report subgraph, run inside `compose_report`):
 
 ```mermaid
 flowchart TD
-    START([START]) --> GA[generate_analysts]
-    GA --> RA{{review_analysts: interrupt}}
-    RA -- "feedback given" --> GA
-    RA -- "approved" --> END([END])
+    START([START]) --> WR[write_report]
+    START --> WI[write_introduction]
+    START --> WC[write_conclusion]
+    WR --> AR[assemble_report]
+    WI --> AR
+    WC --> AR
+    AR --> END([END])
+```
+
+**`research_pipeline`** (the full pipeline):
+
+```mermaid
+flowchart TD
+    START([START]) --> RP[[review_panel: analyst_review subgraph]]
+    RP -- "approved: one Send per analyst" --> RI[[run_interview: analyst_interview subgraph]]
+    RI --> CR[[compose_report: report_writer subgraph]]
+    CR --> END([END])
 ```
 
 ### Flow Summary
@@ -104,8 +113,8 @@ flowchart TD
 2. **Fan-out** — `dispatch_interviews` starts one `analyst_interview` per analyst. They run in parallel.
 3. **Interview** — for each analyst, the expert is asked a question, `search_web` writes one search query and runs it on every provider in `SEARCH_PROVIDERS`, and `generate_answer` replies with the search results as context. This repeats until the expert has answered `MAX_TURNS` times.
 4. **Memo** — `write_section` turns the interview into a section memo. The memos from all analysts are collected in the report's state.
-5. **Writing** — `write_report` writes the body. `write_introduction` and `write_conclusion` run at the same time.
-6. **Assembly** — `assemble_report` removes the leading `## Insights` heading and combines the introduction, body, conclusion and sources into `final_report`.
+5. **Writing** — the `report_writer` subgraph runs `write_report` to write the body. `write_introduction` and `write_conclusion` run at the same time.
+6. **Assembly** — `assemble_report` removes the leading `## Insights` heading and combines the introduction, body, conclusion and sources into `final_report`. The subgraph returns only `final_report` to the pipeline.
 
 ## Prerequisites
 
@@ -171,11 +180,11 @@ This installs the runtime dependencies and the dev group (pytest).
 uv run langgraph dev
 ```
 
-This starts a local server and prints a Studio link. Open the link to run the graphs in LangGraph Studio. `langgraph.json` registers three graphs: `analyst_review`, `analyst_interview` and `research_report`.
+This starts a local server and prints a Studio link. Open the link to run the graphs in LangGraph Studio. `langgraph.json` registers four graphs: `analyst_review`, `analyst_interview`, `report_writer` and `research_pipeline`.
 
 ### Run a research report
 
-Start a new run on `research_report` with an input like this:
+Start a new run on `research_pipeline` with an input like this:
 
 ```json
 {
