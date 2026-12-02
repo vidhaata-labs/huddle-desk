@@ -1,6 +1,5 @@
 from langchain.messages import HumanMessage, SystemMessage
 from langchain_core.language_models import BaseChatModel
-from langchain_core.messages import get_buffer_string
 from langgraph.types import interrupt
 
 from huddle_desk.config import get_settings
@@ -15,9 +14,8 @@ from huddle_desk.prompts import (
     SECTION_WRITER_INSTRUCTIONS,
     SEARCH_INSTRUCTIONS,
 )
-from huddle_desk.search import format_documents
-from huddle_desk.states import AnalystInterviewState, AnalystReviewState, ResearchReportState
-from huddle_desk.tools import crw_search, tavily_search
+from huddle_desk.search import format_documents, run_search
+from huddle_desk.states import EXPERT_NAME, AnalystInterviewState, AnalystReviewState, ResearchReportState
 
 
 def _chat_model() -> BaseChatModel:
@@ -108,26 +106,10 @@ def generate_question(state: AnalystInterviewState):
     return {"messages": [question]}
 
 
-# Search web with Tavily
-def search_web_1(state: AnalystInterviewState):
+# Search web
+def search_web(state: AnalystInterviewState):
     """
-    Retrieve docs from the web with Tavily.
-    """
-
-    # Search query
-    search_query = _chat_model().with_structured_output(SearchQuery).invoke(
-        [SystemMessage(content=SEARCH_INSTRUCTIONS), *state["messages"]]
-    )
-
-    results = tavily_search.invoke({"query": search_query.query, "max_results": get_settings().search_max_results})
-
-    return {"context": [format_documents(results)]}
-
-
-# Search web with fastCRW
-def search_web_2(state: AnalystInterviewState):
-    """
-    Retrieve docs from the web with fastCRW.
+    Write one search query for the latest question and search every enabled provider with it.
     """
 
     # Search query
@@ -135,9 +117,9 @@ def search_web_2(state: AnalystInterviewState):
         [SystemMessage(content=SEARCH_INSTRUCTIONS), *state["messages"]]
     )
 
-    results = crw_search.invoke({"query": search_query.query, "max_results": get_settings().search_max_results})
+    results = run_search(search_query.query, get_settings())
 
-    return {"context": [format_documents(results)]}
+    return {"search_results": [format_documents(results)]}
 
 
 # Generate answer
@@ -149,7 +131,7 @@ def generate_answer(state: AnalystInterviewState):
     # Get the data from the state
     analyst = state["analyst"]
     messages = state["messages"]
-    context = state["context"]
+    search_results = state["search_results"]
 
     if isinstance(analyst, dict):
         analyst = Analyst.model_validate(analyst)
@@ -157,42 +139,27 @@ def generate_answer(state: AnalystInterviewState):
     # Create a system message for answer instructions
     system_message = ANSWER_INSTRUCTIONS.format(
         goals=analyst.persona,
-        context=context
+        context=search_results
     )
 
     # Generate answer
     answer = _chat_model().invoke([SystemMessage(content=system_message)] + messages)
 
     # Name the message as if it is comming from an expert
-    answer.name = "expert"
+    answer.name = EXPERT_NAME
 
     # Append the answer to the state
     return {"messages": [answer]}
 
 
-# Save interview
-def save_interview(state: AnalystInterviewState):
-    """
-    Save the interview.
-    """
-
-    # Get the data from the state
-    messages = state["messages"]
-
-    # Convert the messages to a string
-    interview = get_buffer_string(messages)
-
-    return {"interview": interview}
-
-
 # Write section
 def write_section(state: AnalystInterviewState):
     """
-    Write a section of the report.
+    Write one section memo from the interview's search results.
     """
 
     # Get the data from the state
-    context = state["context"]
+    search_results = state["search_results"]
     analyst = state["analyst"]
 
     if isinstance(analyst, dict):
@@ -210,7 +177,7 @@ def write_section(state: AnalystInterviewState):
     section = _chat_model().with_thinking_mode(enabled=False).invoke(
         [
             SystemMessage(content=system_message),
-            HumanMessage(content=f"Use this source to write your section: {context}"),
+            HumanMessage(content=f"Use this source to write your section: {search_results}"),
         ],
         max_tokens=4096,
     )
@@ -225,7 +192,7 @@ def write_section(state: AnalystInterviewState):
     if not text:
         text = (section.additional_kwargs.get("reasoning_content") or "").strip()
 
-    return {"section": [text]}
+    return {"memos": [text]}
 
 
 # Write report
@@ -233,15 +200,15 @@ def write_report(state: ResearchReportState):
     """
     Write the report
     """
-    # Full set of sections
-    sections = state["sections"]
+    # Full set of memos
+    memos = state["memos"]
     topic = state["topic"]
 
-    # Concat all sections together
-    formatted_str_sections = "\n\n".join([f"{section}" for section in sections])
+    # Concat all memos together
+    memos_text = "\n\n".join([f"{memo}" for memo in memos])
 
     # Create a system message for report writer instructions
-    system_message = REPORT_WRITER_INSTRUCTIONS.format(topic=topic, context=formatted_str_sections)
+    system_message = REPORT_WRITER_INSTRUCTIONS.format(topic=topic, context=memos_text)
 
     # Generate the report
     report = _chat_model().invoke([SystemMessage(content=system_message)] + [HumanMessage(content="Write a report based upon these memos.")])
@@ -257,13 +224,13 @@ def write_introduction(state: ResearchReportState):
 
     # Get the data from the state
     topic = state["topic"]
-    sections = state["sections"]
+    memos = state["memos"]
 
-    # Concat all sections together
-    formatted_str_sections = "\n\n".join([f"{section}" for section in sections])
+    # Concat all memos together
+    memos_text = "\n\n".join([f"{memo}" for memo in memos])
 
     # Create a system message for introduction and conclusion instructions
-    instructions = INTRO_CONCLUSION_INSTRUCTIONS.format(topic=topic, formatted_str_sections=formatted_str_sections)
+    instructions = INTRO_CONCLUSION_INSTRUCTIONS.format(topic=topic, formatted_str_sections=memos_text)
 
     # Generate the introduction
     introduction = _chat_model().invoke([instructions] + [HumanMessage(content="Write the report introduction")])
@@ -279,13 +246,13 @@ def write_conclusion(state: ResearchReportState):
 
     # Get the data from the state
     topic = state["topic"]
-    sections = state["sections"]
+    memos = state["memos"]
 
-    # Concat all sections together
-    formatted_str_sections = "\n\n".join([f"{section}" for section in sections])
+    # Concat all memos together
+    memos_text = "\n\n".join([f"{memo}" for memo in memos])
 
     # Create a system message for introduction and conclusion instructions
-    instructions = INTRO_CONCLUSION_INSTRUCTIONS.format(topic=topic, formatted_str_sections=formatted_str_sections)
+    instructions = INTRO_CONCLUSION_INSTRUCTIONS.format(topic=topic, formatted_str_sections=memos_text)
 
     # Generate the conclusion
     conclusion = _chat_model().invoke([instructions] + [HumanMessage(content="Write the report conclusion")])

@@ -6,6 +6,9 @@ from typing_extensions import Annotated, NotRequired, TypedDict
 
 from huddle_desk.objects import Analyst
 
+# The name the expert's answers carry on their AIMessages
+EXPERT_NAME = "expert"
+
 
 class AnalystReviewState(TypedDict):
     topic: str
@@ -15,11 +18,10 @@ class AnalystReviewState(TypedDict):
 
 
 class AnalystInterviewState(MessagesState):
-    max_turns: int  # Maximum number of turns of the conversation
-    context: Annotated[list, operator.add]  # Source of documentation
+    max_turns: int  # Maximum number of expert answers in the interview
+    search_results: Annotated[list, operator.add]  # Formatted search results for the current turn
     analyst: Analyst  # The Analyst assigned to interview
-    interview: str  # The interview transcript
-    section: list  # The key duplicated in the outer state for the `Send` API
+    memos: Annotated[list, operator.add]  # One section memo per interview; shared with the parent graph
 
 
 class ResearchReportState(TypedDict):
@@ -27,7 +29,7 @@ class ResearchReportState(TypedDict):
     max_analysts: int  # The maximum number of analysts to interview
     human_feedback: str  # The human feedback to guide the interview
     analysts: List[Analyst]  # The list of analysts to interview
-    sections: Annotated[list, operator.add]  # Collected section memos from the interviews
+    memos: Annotated[list, operator.add]  # Section memos collected from every interview
     introduction: str  # The introduction of the final report
     content: str  # The content of the final report
     conclusion: str  # The conclusion of the final report
