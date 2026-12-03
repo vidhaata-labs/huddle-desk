@@ -3,6 +3,16 @@
 Date: 2026-12-03
 Status: Approved 2026-12-03
 
+## Amendments after measurement (2026-12-03)
+
+These replace the matching parts of the design below. The measurements are in [the notes](../notes/2026-12-03-laya-probe.md).
+
+- **Approval** uses two checkpoints from `LAYA_MODEL`, and both must approve. There is a third label, `unclear`. These checkpoints have no abstain or route signal, so only a low probability or the `unclear` label means unsure.
+- **The clarifying question** now suggests starting a change request with "No, change this:", because Laya reads that reliably.
+- **Early stop** checks whether the analyst's latest message signs off, instead of judging the whole transcript. `interview_done` takes only the messages.
+- **The source filter** compares results with the search query, not with the analyst's full message. `LAYA_SOURCE_MIN_RELEVANCE` defaults to 0.25, not 0.5.
+- **The first run** downloads about 1.6 GB.
+
 ## Intent and why
 
 Huddle Desk makes three decisions today with fixed rules:

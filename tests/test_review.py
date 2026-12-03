@@ -49,7 +49,7 @@ def _config(name="t"):
 
 
 def test_unclear_reply_asks_again_with_clarify_question(monkeypatch):
-    app, model, fake = _setup(monkeypatch, {"hmm": "unsure", "approve": "approve"})
+    app, model, _ = _setup(monkeypatch, {"hmm": "unsure", "approve": "approve"})
     config = _config()
     app.invoke({"topic": "t", "max_analysts": 1}, config)
 
@@ -62,7 +62,7 @@ def test_unclear_reply_asks_again_with_clarify_question(monkeypatch):
 
 
 def test_two_unclear_replies_in_a_row_keep_asking_then_approve(monkeypatch):
-    app, model, fake = _setup(monkeypatch, {"hmm": "unsure", "uh": "unsure", "approve": "approve"})
+    app, model, _ = _setup(monkeypatch, {"hmm": "unsure", "uh": "unsure", "approve": "approve"})
     config = _config()
     app.invoke({"topic": "t", "max_analysts": 1}, config)
 
@@ -78,7 +78,7 @@ def test_two_unclear_replies_in_a_row_keep_asking_then_approve(monkeypatch):
 
 
 def test_revise_reply_regenerates_with_feedback(monkeypatch):
-    app, model, fake = _setup(monkeypatch, {"add a regulator": "revise"})
+    app, model, _ = _setup(monkeypatch, {"add a regulator": "revise"})
     config = _config()
     app.invoke({"topic": "t", "max_analysts": 1}, config)
 
@@ -89,7 +89,7 @@ def test_revise_reply_regenerates_with_feedback(monkeypatch):
 
 
 def test_approve_reply_finishes(monkeypatch):
-    app, model, fake = _setup(monkeypatch, {"looks good": "approve"})
+    app, model, _ = _setup(monkeypatch, {"looks good": "approve"})
     config = _config()
     app.invoke({"topic": "t", "max_analysts": 1}, config)
 
@@ -99,7 +99,7 @@ def test_approve_reply_finishes(monkeypatch):
 
 
 def test_whitespace_reply_approves_without_laya(monkeypatch):
-    app, model, fake = _setup(monkeypatch, {})
+    app, _, fake = _setup(monkeypatch, {})
     config = _config()
     app.invoke({"topic": "t", "max_analysts": 1}, config)
 
@@ -109,7 +109,7 @@ def test_whitespace_reply_approves_without_laya(monkeypatch):
 
 
 def test_non_string_resume_approves_without_laya(monkeypatch):
-    app, model, fake = _setup(monkeypatch, {})
+    app, _, fake = _setup(monkeypatch, {})
     for name, value in (("dict", {"ok": True}), ("list", ["yes"]), ("int", 0)):
         config = _config(name)
         app.invoke({"topic": "t", "max_analysts": 1}, config)
@@ -119,7 +119,7 @@ def test_non_string_resume_approves_without_laya(monkeypatch):
 
 
 def test_first_interrupt_uses_new_instructions(monkeypatch):
-    app, model, fake = _setup(monkeypatch, {})
+    app, _, _ = _setup(monkeypatch, {})
     out = app.invoke({"topic": "t", "max_analysts": 1}, _config())
     value = out["__interrupt__"][0].value
     assert value["instructions"] == REVIEW_INSTRUCTIONS

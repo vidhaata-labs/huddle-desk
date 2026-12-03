@@ -84,12 +84,13 @@ def test_non_numeric_setting_raises_config_error(name, value):
 
 def test_laya_defaults():
     s = Settings.from_env({})
+    assert s.laya_model == "convaiinnovations/laya"
     assert s.laya_device == "auto"
     assert s.laya_approval_min_confidence == 0.7
     assert s.laya_early_stop is False
     assert s.laya_early_stop_min_confidence == 0.7
     assert s.laya_source_filter is False
-    assert s.laya_source_min_relevance == 0.5
+    assert s.laya_source_min_relevance == 0.25
 
 
 def test_laya_thresholds_accept_the_ends_of_the_range():

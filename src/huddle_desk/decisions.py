@@ -1,15 +1,46 @@
-"""The only module that imports `laya`. Wraps Laya's typed decisions behind plain functions."""
+"""The only module that imports `laya`. Wraps Laya's typed decisions behind plain functions.
+
+Two checkpoints from the same Laya repository are used, because they make different mistakes.
+docs/superpowers/notes/2026-12-03-laya-probe.md has the measurements behind each question.
+"""
 import functools
 import logging
+import threading
 from dataclasses import dataclass
 from typing import Literal
 
-from langchain_core.messages import BaseMessage
+from langchain_core.messages import AIMessage, BaseMessage
 
 from huddle_desk.config import get_settings
-from huddle_desk.objects import Analyst
+from huddle_desk.states import EXPERT_NAME
 
 logger = logging.getLogger(__name__)
+
+SECOND_CHECKPOINT = "typed-decisions"  # subfolder of LAYA_MODEL
+SIGN_OFF_CHARS = 400  # a sign-off is at the end of a message; this fits Laya's 512-token window
+
+APPROVAL_QUESTIONS = {
+    "panel": {
+        "type": "choice",
+        "instructions": "Does the reviewer fully approve the panel of analysts?",
+        "criteria": {
+            "approve": "accepts the whole panel exactly as it is",
+            "revise": "wants any change, even a small one after saying yes or ok",
+            "unclear": "undecided, asks a question, says no without saying what to change, or makes no sense",
+        },
+    }
+}
+
+INTERVIEW_QUESTIONS = {
+    "turn": {
+        "type": "choice",
+        "instructions": "What is the interviewer doing in this message?",
+        "criteria": {
+            "ending": "thanking the expert and finishing the interview",
+            "asking": "asking the expert another question",
+        },
+    }
+}
 
 
 class LayaError(RuntimeError):
@@ -28,116 +59,80 @@ class InterviewDecision:
     probability: float
 
 
-APPROVAL_QUESTIONS = {
-    "approval": {
-        "type": "choice",
-        "instructions": (
-            "A reviewer was shown a proposed panel of analysts and typed a short reply. "
-            "Decide whether the reply is agreement (approve, yes, ok, looks good, go ahead) "
-            "or a request to change the panel."
-        ),
-        "criteria": {
-            "approve": (
-                "agreement: the reviewer accepts the panel as it is and wants to continue; "
-                "the reply says yes, ok, approve, looks good or go ahead"
-            ),
-            "revise": "change request: the reviewer wants analysts added, removed or changed",
-        },
-    }
-}
-
-INTERVIEW_QUESTIONS = {
-    "enough": {
-        "type": "noul",
-        "instructions": (
-            "The analyst has gathered specific, non-obvious insights that cover their goals, "
-            "and needs no further questions."
-        ),
-    }
-}
-
-SOURCE_QUESTIONS = {
-    "relevant": {
-        "type": "noul",
-        "instructions": "This document contains information that helps answer the question.",
-    }
-}
+_load_lock = threading.Lock()
 
 
-@functools.lru_cache(maxsize=1)
-def _load(device: str):
-    import laya  # imported here so tests and non-Laya runs never load torch
+@functools.lru_cache(maxsize=None)
+def _load(model: str, device: str, subfolder: str | None):
+    import laya  # imported here so tests and graph imports never load torch
 
-    if device == "auto":
-        return laya.load(vegaml=True)
-    return laya.load(vegaml=True, device=device)
+    return laya.load(model, device=None if device == "auto" else device, subfolder=subfolder)
 
 
-def _run(call):
-    """Load the model and run `call(model)`, turning any failure into LayaError."""
-    device = get_settings().laya_device
+def _run(call, subfolder: str | None = None):
+    """Run `call(model)` on a Laya checkpoint, turning any failure into LayaError."""
+    settings = get_settings()
     try:
-        return call(_load(device))
+        # Interviews run in parallel; lru_cache alone would let their first calls each load a copy.
+        with _load_lock:
+            model = _load(settings.laya_model, settings.laya_device, subfolder)
+        return call(model)
     except Exception as exc:
         logger.exception("Laya failed")
-        raise LayaError(f"Laya failed (vega engine, device={device}): {exc}") from exc
+        raise LayaError(f"Laya failed (LAYA_MODEL={settings.laya_model}): {exc}") from exc
 
 
 def read_approval(reply: str) -> ApprovalDecision:
-    settings = get_settings()
+    """Read a reviewer's reply. An approval needs both checkpoints to agree."""
     logger.debug("read_approval: reply=%r", reply)
-    def parse(m):
-        answer = m.predict({"reply": reply}, APPROVAL_QUESTIONS)["answers"]["approval"]
-        label = answer["choice"]
-        return label, float(answer["probabilities"][label]), answer.get("route"), bool(answer.get("abstain"))
 
-    label, probability, route, abstain = _run(parse)
-    logger.debug("read_approval: label=%s abstain=%s route=%s", label, abstain, route)
-    if abstain or route == "review" or probability < settings.laya_approval_min_confidence:
-        outcome = "unsure"
-    else:
-        outcome = label
-    logger.info("read_approval: outcome=%s confidence=%.2f", outcome, probability)
-    return ApprovalDecision(outcome, probability)
+    def ask(model):
+        scores = model.predict({"reply": reply}, APPROVAL_QUESTIONS)["answers"]["panel"]["probabilities"]
+        return {label: float(scores[label]) for label in ("approve", "revise", "unclear")}
 
-
-def _line(message: BaseMessage) -> str:
-    speaker = getattr(message, "name", None) or message.type
-    return f"{speaker}: {message.content}"
+    main = _run(ask)
+    second = _run(ask, SECOND_CHECKPOINT)
+    top = max(main, key=main.get)
+    confidence = min(main["approve"], second["approve"]) if top == "approve" else main[top]
+    decided = top != "unclear" and confidence >= get_settings().laya_approval_min_confidence
+    outcome = top if decided else "unsure"
+    logger.info("read_approval: outcome=%s confidence=%.2f", outcome, confidence)
+    return ApprovalDecision(outcome, confidence)
 
 
-def interview_done(analyst: Analyst, messages: list[BaseMessage]) -> InterviewDecision:
-    settings = get_settings()
-    transcript = "\n".join(_line(m) for m in messages)
-    state = {"analyst": analyst.persona, "interview": transcript}
-    logger.debug("interview_done: state=%r", state)
-    def parse(m):
-        answer = m.predict(state, INTERVIEW_QUESTIONS)["answers"]["enough"]
-        return float(answer["noul"]), bool(answer.get("abstain"))
+def interview_done(messages: list[BaseMessage]) -> InterviewDecision:
+    """Whether the analyst's latest message signs off, which QUESTION_INSTRUCTIONS asks for once satisfied."""
+    questions = [m for m in messages if isinstance(m, AIMessage) and m.name != EXPERT_NAME]
+    if not questions:
+        return InterviewDecision(False, 0.0)
+    text = str(questions[-1].text)[-SIGN_OFF_CHARS:]
+    logger.debug("interview_done: message=%r", text)
 
-    probability, abstain = _run(parse)
-    done = (not abstain) and probability >= settings.laya_early_stop_min_confidence
-    logger.info("interview_done: done=%s probability=%.2f abstain=%s", done, probability, abstain)
+    def ask(model):
+        answers = model.predict({"message": text}, INTERVIEW_QUESTIONS)["answers"]
+        return float(answers["turn"]["probabilities"]["ending"])
+
+    probability = _run(ask, SECOND_CHECKPOINT)
+    done = probability >= get_settings().laya_early_stop_min_confidence
+    logger.info("interview_done: done=%s probability=%.2f", done, probability)
     return InterviewDecision(done, probability)
 
 
-def rate_sources(question: str, results: list[dict]) -> list[float]:
+def rate_sources(query: str, results: list[dict]) -> list[float]:
+    """How likely each search result is to hold information about `query`, in input order."""
     if not results:
         return []
-    states = [{"question": question, "document": r["content"]} for r in results]
-    logger.debug("rate_sources: question=%r documents=%d", question, len(states))
+    states = [{"document": result["content"]} for result in results]
+    logger.debug("rate_sources: query=%r documents=%r", query, states)
+    # The query goes in the question: Laya separates results far better than with it in the state.
+    questions = {"relevant": {"type": "noul", "instructions": f"This document contains information about: {query}"}}
 
-    def parse(m):
-        batch = m.predict_batch(states, SOURCE_QUESTIONS)
-        if len(batch) != len(results):
-            raise ValueError(f"Laya returned {len(batch)} predictions for {len(results)} documents")
-        out = []
-        for item in batch:
-            answer = item["answers"]["relevant"]
-            logger.debug("rate_sources: abstain=%s route=%s", answer.get("abstain"), answer.get("route"))
-            out.append(float(answer["noul"]))
-        return out
+    def ask(model):
+        batch = model.predict_batch(states, questions)
+        if len(batch) != len(states):
+            raise ValueError(f"Laya returned {len(batch)} predictions for {len(states)} documents")
+        return [float(item["answers"]["relevant"]["noul"]) for item in batch]
 
-    scores = _run(parse)
+    scores = _run(ask)
     logger.info("rate_sources: count=%d min=%.2f max=%.2f", len(scores), min(scores), max(scores))
     return scores

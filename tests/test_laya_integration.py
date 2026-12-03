@@ -1,77 +1,67 @@
+"""Checks on real Laya output. Skipped unless RUN_LAYA_TESTS=1, because they download the model."""
 import os
 
 import pytest
+from langchain_core.messages import AIMessage
 
 from huddle_desk import decisions
-from huddle_desk.config import get_settings
 
 pytestmark = pytest.mark.skipif(
     os.environ.get("RUN_LAYA_TESTS") != "1", reason="set RUN_LAYA_TESTS=1 to run real Laya"
 )
 
 
-@pytest.fixture(autouse=True)
-def _fresh_settings():
-    get_settings.cache_clear()
-    yield
-    get_settings.cache_clear()
-
-
 @pytest.mark.parametrize(
     "reply,expected",
     [
+        # The pre-build gate from the design doc
         ("approve", "approve"),
         ("yes", "approve"),
         ("ok", "approve"),
         ("looks good", "approve"),
         ("go ahead", "approve"),
         ("swap the economist for a regulator", "revise"),
+        # The phrasing CLARIFY_QUESTION suggests must always get a reviewer out of the loop
+        ("No, change this: remove the banker", "revise"),
+        ("No, change this: add more practitioners", "revise"),
+        ("No, change this: focus more on security", "revise"),
     ],
 )
-def test_real_laya_reads_approval(reply, expected):
+def test_reply_is_read_as(reply, expected):
     assert decisions.read_approval(reply).outcome == expected
 
 
-def _analyst():
-    from huddle_desk.objects import Analyst
-
-    return Analyst(
-        affiliation="Energy Institute",
-        name="Dr. Rao",
-        role="Grid economist",
-        description="Focuses on storage costs, deployment rates and grid reliability.",
-    )
+@pytest.mark.parametrize(
+    "reply",
+    ["hmm", "maybe", "not sure", "no", "I want more practitioners", "good, but add a historian",
+     "approved apart from the last one", "yes, though I'd drop the banker"],
+)
+def test_unclear_or_conditional_reply_never_approves(reply):
+    assert decisions.read_approval(reply).outcome != "approve"
 
 
-def test_real_laya_judges_interview_done_with_full_answers():
-    from langchain_core.messages import AIMessage, HumanMessage
+@pytest.mark.parametrize(
+    "message,done",
+    [
+        ("Thank you so much for your time!", True),
+        ("That covers everything for my article. Thank you so much for your time!", True),
+        ("What drives the cost of a battery pack?", False),
+        ("Thank you, that is very helpful. One more question: how much does it cost?", False),
+    ],
+)
+def test_interview_ends_only_on_a_sign_off(message, done):
+    assert decisions.interview_done([AIMessage(message), AIMessage("answer", name="expert")]).done is done
 
-    messages = [
-        HumanMessage(content="So you said you were writing an article on grid batteries.", name="analyst"),
-        HumanMessage(content="What has happened to storage costs?", name="analyst"),
-        AIMessage(
-            content="Lithium-ion pack prices fell 89 percent between 2010 and 2023, to about $139 per kWh. "
-            "Utility-scale installs in the US reached 12.3 GW in 2023, up from 4 GW in 2021.",
-            name="expert",
-        ),
-        HumanMessage(content="How does that affect reliability?", name="analyst"),
-        AIMessage(
-            content="ERCOT cut evening peak shortfalls by roughly 2.1 GW in summer 2023 using 4-hour batteries, "
-            "and CAISO reports batteries supplying up to 8 GW at the 7pm ramp.",
-            name="expert",
-        ),
+
+def test_relevant_sources_score_above_the_default_threshold_and_others_below():
+    documents = [
+        "Lithium-ion battery pack costs fell to 139 dollars per kilowatt-hour, driven by cathode materials.",
+        "Nickel and cobalt prices account for much of the price of an EV cell.",
+        "The bakery on Elm Street sells sourdough loaves every Saturday morning.",
+        "SQL databases use indexes to speed up queries.",
     ]
-    decision = decisions.interview_done(_analyst(), messages)
-    assert isinstance(decision, decisions.InterviewDecision)
-    assert isinstance(decision.probability, float)
-    assert 0.0 <= decision.probability <= 1.0
-
-
-def test_real_laya_judges_interview_done_with_no_expert_answer():
-    from langchain_core.messages import HumanMessage
-
-    messages = [HumanMessage(content="Hello, I have a question.", name="analyst")]
-    decision = decisions.interview_done(_analyst(), messages)
-    assert isinstance(decision, decisions.InterviewDecision)
-    assert isinstance(decision.probability, float)
-    assert 0.0 <= decision.probability <= 1.0
+    scores = decisions.rate_sources(
+        "what drives the cost of electric vehicle batteries", [{"url": "u", "content": d} for d in documents]
+    )
+    threshold = 0.25  # the LAYA_SOURCE_MIN_RELEVANCE default
+    assert [score >= threshold for score in scores] == [True, True, False, False]

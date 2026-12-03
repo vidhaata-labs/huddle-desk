@@ -5,7 +5,7 @@ from langgraph.types import Send
 from huddle_desk import decisions, nodes, routing
 from huddle_desk.config import get_settings
 from huddle_desk.graphs.analyst_interview import graph as interview_graph
-from huddle_desk.objects import Analyst, SearchQuery
+from huddle_desk.objects import SearchQuery
 from huddle_desk.states import ResearchPipelineState
 
 
@@ -53,13 +53,13 @@ def test_early_stop_off_never_calls_laya(monkeypatch):
 
 def test_early_stop_on_and_done_writes_section(monkeypatch):
     _set_early_stop(monkeypatch, "true")
-    monkeypatch.setattr(decisions, "interview_done", lambda a, m: decisions.InterviewDecision(True, 0.9))
+    monkeypatch.setattr(decisions, "interview_done", lambda m: decisions.InterviewDecision(True, 0.9))
     assert routing.route_interview_turn(_early_stop_state(1, 3)) == "write_section"
 
 
 def test_early_stop_on_and_not_done_asks_again(monkeypatch):
     _set_early_stop(monkeypatch, "true")
-    monkeypatch.setattr(decisions, "interview_done", lambda a, m: decisions.InterviewDecision(False, 0.3))
+    monkeypatch.setattr(decisions, "interview_done", lambda m: decisions.InterviewDecision(False, 0.3))
     assert routing.route_interview_turn(_early_stop_state(1, 3)) == "generate_question"
 
 
@@ -67,19 +67,6 @@ def test_max_turns_cap_wins_without_calling_laya(monkeypatch):
     _set_early_stop(monkeypatch, "true")
     monkeypatch.setattr(decisions, "interview_done", _raise)
     assert routing.route_interview_turn(_early_stop_state(2, 2)) == "write_section"
-
-
-def test_router_turns_analyst_dict_into_analyst(monkeypatch):
-    _set_early_stop(monkeypatch, "true")
-    seen = []
-
-    def fake(analyst, messages):
-        seen.append(analyst)
-        return decisions.InterviewDecision(False, 0.1)
-
-    monkeypatch.setattr(decisions, "interview_done", fake)
-    routing.route_interview_turn(_early_stop_state(1, 3))
-    assert isinstance(seen[0], Analyst)
 
 
 class FakeStructured:
@@ -168,19 +155,19 @@ def test_filter_empty_results_returns_empty_without_laya(monkeypatch):
     assert nodes._filter_sources("q", [], settings) == []
 
 
-def test_search_web_passes_latest_question_to_filter(monkeypatch):
+def test_search_web_filters_by_the_search_query(monkeypatch):
     _filter_settings(monkeypatch, True)
     seen = []
 
-    def fake_rate(question, results):
-        seen.append(question)
+    def fake_rate(query, results):
+        seen.append(query)
         return [0.9, 0.1, 0.8]
 
     monkeypatch.setattr(nodes, "_chat_model", lambda: FakeChat())
     monkeypatch.setattr(nodes, "run_search", lambda query, settings: list(RESULTS))
     monkeypatch.setattr(decisions, "rate_sources", fake_rate)
     out = nodes.search_web({"messages": [HumanMessage("intro"), AIMessage("What drives cost?")]})
-    assert seen == ["What drives cost?"]
+    assert seen == ["fake query"]
     text = out["search_results"][0]
     assert 'href="a"' in text and 'href="c"' in text
     assert 'href="b"' not in text

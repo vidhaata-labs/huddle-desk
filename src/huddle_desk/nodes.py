@@ -28,7 +28,8 @@ logger = logging.getLogger(__name__)
 REVIEW_QUESTION = "Are these analysts okay for you?"
 REVIEW_INSTRUCTIONS = "Reply to approve the panel, or describe the changes you want."
 CLARIFY_QUESTION = (
-    "I couldn't tell whether that's an approval. Reply 'approve' to continue, or describe the changes you want."
+    "I couldn't tell whether that's an approval. Reply 'approve' to continue, "
+    "or start with 'No, change this:' and describe the changes you want."
 )
 
 
@@ -172,11 +173,11 @@ def generate_question(state: AnalystInterviewState):
     return {"messages": [question]}
 
 
-def _filter_sources(question: str, results: list[dict], settings) -> list[dict]:
-    """Keep results Laya rates relevant to the question; if none pass, keep the best one."""
+def _filter_sources(query: str, results: list[dict], settings) -> list[dict]:
+    """Keep results Laya rates relevant to the search query; if none pass, keep the best one."""
     if not settings.laya_source_filter or not results:
         return results
-    scores = decisions.rate_sources(question, results)
+    scores = decisions.rate_sources(query, results)
     kept = [r for r, s in zip(results, scores) if s >= settings.laya_source_min_relevance]
     if not kept:
         kept = [results[scores.index(max(scores))]]
@@ -196,11 +197,11 @@ def search_web(state: AnalystInterviewState):
         [SystemMessage(content=SEARCH_INSTRUCTIONS), *state["messages"]]
     )
 
-    results = run_search(search_query.query, get_settings())
+    settings = get_settings()
+    results = run_search(search_query.query, settings)
     logger.info("search_web: results=%d", len(results))
 
-    question = _message_text(state["messages"][-1])
-    results = _filter_sources(question, results, get_settings())
+    results = _filter_sources(search_query.query, results, settings)
 
     return {"search_results": [format_documents(results)]}
 

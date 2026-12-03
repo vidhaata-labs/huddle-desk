@@ -57,7 +57,7 @@ huddle-desk/
 | Search router | `search.py` | `run_search` runs every provider in `SEARCH_PROVIDERS` concurrently, merges the results, and raises `SearchError` only if all of them fail. `format_documents` renders the results for the prompts. |
 | Config | `config.py` | `Settings` (a frozen dataclass). `get_settings()` calls `load_dotenv()` once, builds the settings, configures logging, and logs a summary without any keys. Bad values raise `ConfigError`, which names the variable. |
 | Logging | `logging_setup.py` | A console handler and a `TimedRotatingFileHandler` that rolls daily into `logs/huddle-desk.log`. |
-| Decisions | `decisions.py` | The only module that imports `laya`. `read_approval` classifies the reviewer's reply as approve, revise or unsure. `interview_done` and `rate_sources` give yes/no probabilities for early stop and source filtering. Laya loads once with the vega engine; failures raise `LayaError`. |
+| Decisions | `decisions.py` | The only module that imports `laya`. `read_approval` classifies the reviewer's reply as approve, revise or unsure. `interview_done` detects the analyst's sign-off for early stop, and `rate_sources` scores search results. Each Laya checkpoint loads once, on first use; failures raise `LayaError`. |
 | Checkpoints | `langgraph.json` | `checkpointer.serde.allowed_msgpack_modules` allowlists `Analyst`, so saved state restores without a warning. |
 
 ### LangGraph flow
@@ -113,7 +113,7 @@ flowchart TD
 
 1. **Panel and review** — the `analyst_review` subgraph runs `generate_analysts`, which asks the LLM for a panel of `max_analysts` analysts on the topic. Then `review_analysts` pauses the run. The reply is read by Laya, which decides whether it approves the panel or asks for changes. An approval continues the run. A change request regenerates the panel with that feedback, inside the subgraph. An unclear reply is asked again. An empty or non-text reply approves without asking Laya.
 2. **Fan-out** — `dispatch_interviews` starts one `analyst_interview` per analyst. They run in parallel.
-3. **Interview** — for each analyst, the expert is asked a question, `search_web` writes one search query and runs it on every provider in `SEARCH_PROVIDERS`, and `generate_answer` replies with the search results as context. If `LAYA_SOURCE_FILTER=true`, Laya first rates each result against the latest question and drops the ones below `LAYA_SOURCE_MIN_RELEVANCE`. This repeats until the expert has answered `MAX_TURNS` times, or until Laya, with `LAYA_EARLY_STOP=true`, judges the interview complete.
+3. **Interview** — for each analyst, the expert is asked a question, `search_web` writes one search query and runs it on every provider in `SEARCH_PROVIDERS`, and `generate_answer` replies with the search results as context. If `LAYA_SOURCE_FILTER=true`, Laya first rates each result against the search query and drops the ones below `LAYA_SOURCE_MIN_RELEVANCE`. This repeats until the expert has answered `MAX_TURNS` times, or until Laya, with `LAYA_EARLY_STOP=true`, reads the analyst's latest message as a sign-off.
 4. **Memo** — `write_section` turns the interview into a section memo. The memos from all analysts are collected in the report's state.
 5. **Writing** — the `report_writer` subgraph runs `write_report` to write the body. `write_introduction` and `write_conclusion` run at the same time.
 6. **Assembly** — `assemble_report` removes the leading `## Insights` heading and combines the introduction, body, conclusion and sources into `final_report`. The subgraph returns only `final_report` to the pipeline.
@@ -132,7 +132,7 @@ flowchart TD
 | `TAVILY_API_KEY` | `tavily` is in `SEARCH_PROVIDERS` (the default) | https://app.tavily.com/home |
 | `CRW_API_KEY` | `crw` is in `SEARCH_PROVIDERS` (the default) | https://fastcrw.com |
 
-Laya needs no API key, but it pulls in PyTorch, and the first run downloads the model checkpoint (about 0.8 GB).
+Laya needs no API key, but it pulls in PyTorch, and the first run downloads two model checkpoints (about 1.6 GB in total).
 
 `LANGSMITH_API_KEY` is optional. Set it to send traces to LangSmith.
 
@@ -201,7 +201,7 @@ The run pauses at `review_analysts` and shows the proposed analysts. Resume it w
 
 - An approving reply (for example yes, ok, looks good, approve) or an empty reply continues the run.
 - A change request regenerates the panel with that text as feedback.
-- If Laya cannot tell which, the run pauses again and asks for "approve" or the changes you want.
+- If Laya cannot tell which, the run pauses again and asks for "approve", or "No, change this:" followed by the changes you want.
 
 When the run finishes, its output includes `final_report`, the Markdown report.
 
@@ -215,6 +215,7 @@ Panel approval always uses Laya. The two features below are optional and off by 
 
 | Variable | Default | Purpose |
 |----------|---------|---------|
+| `LAYA_MODEL` | `convaiinnovations/laya` | Hugging Face model. It must also hold a `typed-decisions` checkpoint |
 | `LAYA_DEVICE` | `auto` | One of `auto`, `cpu`, `cuda`, `mps`. `auto` lets Laya choose |
 | `LAYA_APPROVAL_MIN_CONFIDENCE` | `0.7` | Below this, an approval reply is treated as unclear |
 
@@ -222,21 +223,17 @@ Panel approval always uses Laya. The two features below are optional and off by 
 
 | Variable | Default | Purpose |
 |----------|---------|---------|
-| `LAYA_EARLY_STOP` | `false` | When `true`, after each expert answer Laya judges whether the interview already has enough, and the interview ends early if it does |
+| `LAYA_EARLY_STOP` | `false` | When `true`, the interview ends once Laya reads the analyst's latest message as a sign-off. The analyst is prompted to sign off when satisfied |
 | `LAYA_EARLY_STOP_MIN_CONFIDENCE` | `0.7` | Minimum probability Laya needs before the interview stops early |
 
-> **Warning: do not enable `LAYA_EARLY_STOP=true` yet.** In a real probe, Laya scored a full interview with specific answers at 0.76 and a lone question with no expert answer at 0.85. Both are above the 0.7 threshold, so with early stop on, an interview would stop after almost any first answer. The statement that Laya judges against has to be tuned first. Leave this switch `false` until it has been.
-
-`MAX_TURNS` stays the hard limit: once the expert has answered `MAX_TURNS` times the memo is written and Laya is not called. At the default `MAX_TURNS=2`, early stop can only skip the second turn.
+`MAX_TURNS` stays the hard limit: once the expert has answered `MAX_TURNS` times the memo is written and Laya is not called. Early stop has no effect at the default `MAX_TURNS=2`; set it to 3 or more.
 
 ### Relevance filter for search results
 
 | Variable | Default | Purpose |
 |----------|---------|---------|
-| `LAYA_SOURCE_FILTER` | `false` | When `true`, `search_web` keeps only the results Laya rates as relevant to the analyst's latest question |
-| `LAYA_SOURCE_MIN_RELEVANCE` | `0.5` | Minimum probability a result needs to be kept |
-
-> **Warning: do not enable `LAYA_SOURCE_FILTER=true` yet.** In a real probe, an on-topic search result scored 0.455, below the default threshold of 0.5, and a partly related result scored 0.523, higher than the on-topic one. With the filter on at the defaults, the on-topic source would be dropped and a partly related one kept. The relevance question has to be tuned first. Leave this switch `false` until it has been.
+| `LAYA_SOURCE_FILTER` | `false` | When `true`, `search_web` keeps only the results Laya rates as relevant to the search query |
+| `LAYA_SOURCE_MIN_RELEVANCE` | `0.25` | Minimum probability a result needs to be kept |
 
 Kept results stay in their original order. If no result reaches the threshold, the single highest-scoring result is kept (the first one on a tie), so the expert always has some context. An empty result list never calls Laya.
 

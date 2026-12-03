@@ -7,7 +7,6 @@ from langgraph.types import Send
 
 from huddle_desk import decisions
 from huddle_desk.config import get_settings
-from huddle_desk.objects import Analyst
 from huddle_desk.states import EXPERT_NAME, AnalystInterviewState, AnalystReviewState, ResearchPipelineState
 
 logger = logging.getLogger(__name__)
@@ -35,10 +34,7 @@ def route_interview_turn(state: AnalystInterviewState) -> Literal["generate_ques
     if not settings.laya_early_stop:
         return "generate_question"
 
-    analyst = state["analyst"]
-    if isinstance(analyst, dict):
-        analyst = Analyst(**analyst)
-    decision = decisions.interview_done(analyst, messages)
+    decision = decisions.interview_done(messages)
     if decision.done:
         logger.info("route_interview_turn: ending early after %d answers (p=%.2f)", num_responses, decision.probability)
         return "write_section"

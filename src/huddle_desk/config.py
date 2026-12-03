@@ -51,6 +51,7 @@ class Settings:
     log_level: str
     log_dir: Path
     log_retention_days: int
+    laya_model: str
     laya_device: str
     laya_approval_min_confidence: float
     laya_early_stop: bool
@@ -94,12 +95,13 @@ class Settings:
             log_level=log_level,
             log_dir=Path(get("LOG_DIR", "logs")),
             log_retention_days=_number("LOG_RETENTION_DAYS", get("LOG_RETENTION_DAYS", "7"), int),
+            laya_model=get("LAYA_MODEL", "convaiinnovations/laya"),
             laya_device=_choice("LAYA_DEVICE", get("LAYA_DEVICE", "auto"), LAYA_DEVICES),
             laya_approval_min_confidence=_unit_float("LAYA_APPROVAL_MIN_CONFIDENCE", get("LAYA_APPROVAL_MIN_CONFIDENCE", "0.7")),
             laya_early_stop=_bool("LAYA_EARLY_STOP", get("LAYA_EARLY_STOP", "false")),
             laya_early_stop_min_confidence=_unit_float("LAYA_EARLY_STOP_MIN_CONFIDENCE", get("LAYA_EARLY_STOP_MIN_CONFIDENCE", "0.7")),
             laya_source_filter=_bool("LAYA_SOURCE_FILTER", get("LAYA_SOURCE_FILTER", "false")),
-            laya_source_min_relevance=_unit_float("LAYA_SOURCE_MIN_RELEVANCE", get("LAYA_SOURCE_MIN_RELEVANCE", "0.5")),
+            laya_source_min_relevance=_unit_float("LAYA_SOURCE_MIN_RELEVANCE", get("LAYA_SOURCE_MIN_RELEVANCE", "0.25")),
         )
 
 
