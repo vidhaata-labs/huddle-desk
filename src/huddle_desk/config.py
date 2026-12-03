@@ -35,6 +35,7 @@ class Settings:
     google_model: str
     groq_model: str
     llm_temperature: float
+    llm_timeout: float
     section_thinking_enabled: bool
     section_max_tokens: int
     report_max_tokens: int
@@ -79,6 +80,7 @@ class Settings:
             google_model=get("GOOGLE_MODEL", "gemini-3.8-flash"),
             groq_model=get("GROQ_MODEL", "openai/gpt-oss-120b"),
             llm_temperature=_number("LLM_TEMPERATURE", get("LLM_TEMPERATURE", "0"), float),
+            llm_timeout=_number("LLM_TIMEOUT", get("LLM_TIMEOUT", "180"), float),
             section_thinking_enabled=_bool("SECTION_THINKING_ENABLED", get("SECTION_THINKING_ENABLED", "false")),
             section_max_tokens=_number("SECTION_MAX_TOKENS", get("SECTION_MAX_TOKENS", "4096"), int),
             report_max_tokens=_number("REPORT_MAX_TOKENS", get("REPORT_MAX_TOKENS", "8192"), int),

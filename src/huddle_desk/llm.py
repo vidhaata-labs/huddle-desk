@@ -5,12 +5,19 @@ from __future__ import annotations
 import functools
 import logging
 
+import requests
 from langchain_core.language_models import BaseChatModel
 from langchain_core.messages import AIMessage, BaseMessage
+from langgraph.types import RetryPolicy
 
 from huddle_desk.config import ConfigError, Settings
 
 logger = logging.getLogger(__name__)
+
+# Node retries for model calls that time out or lose their connection. NVIDIA's client doesn't retry by itself.
+LLM_RETRY = RetryPolicy(
+    max_attempts=3, retry_on=(requests.Timeout, requests.ConnectionError, TimeoutError)
+)
 
 # provider -> (env var name for its key, Settings field holding the key)
 _KEY_FIELDS = {
@@ -32,19 +39,33 @@ def get_llm(settings: Settings) -> BaseChatModel:
     if provider == "nvidia":
         from langchain_nvidia_ai_endpoints import ChatNVIDIA
 
-        model = ChatNVIDIA(model=settings.nvidia_model, temperature=settings.llm_temperature, api_key=api_key)
+        # Replies aren't streamed, so the timeout has to cover the whole generation.
+        model = ChatNVIDIA(
+            model=settings.nvidia_model,
+            temperature=settings.llm_temperature,
+            api_key=api_key,
+            timeout=settings.llm_timeout,
+        )
         model_name = settings.nvidia_model
     elif provider == "google":
         from langchain_google_genai import ChatGoogleGenerativeAI
 
         model = ChatGoogleGenerativeAI(
-            model=settings.google_model, temperature=settings.llm_temperature, google_api_key=api_key
+            model=settings.google_model,
+            temperature=settings.llm_temperature,
+            google_api_key=api_key,
+            timeout=settings.llm_timeout,
         )
         model_name = settings.google_model
     else:
         from langchain_groq import ChatGroq
 
-        model = ChatGroq(model=settings.groq_model, temperature=settings.llm_temperature, api_key=api_key)
+        model = ChatGroq(
+            model=settings.groq_model,
+            temperature=settings.llm_temperature,
+            api_key=api_key,
+            timeout=settings.llm_timeout,
+        )
         model_name = settings.groq_model
 
     logger.info("LLM ready: provider=%s model=%s", provider, model_name)
