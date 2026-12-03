@@ -16,6 +16,7 @@ dependencies = [
     "langgraph>=1.2.24",
     "langgraph-cli[inemem,inmem]>=0.4.44",
     "langsmith>=0.16.2",
+    "laya>=0.5.12",
 ]
 
 [build-system]
