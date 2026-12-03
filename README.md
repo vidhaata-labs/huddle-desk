@@ -230,6 +230,8 @@ Laya is optional and off by default.
 | `LAYA_SOURCE_FILTER` | `false` | When `true`, `search_web` keeps only the results Laya rates as relevant to the analyst's latest question |
 | `LAYA_SOURCE_MIN_RELEVANCE` | `0.5` | Minimum probability a result needs to be kept |
 
+> **Warning: do not enable `LAYA_SOURCE_FILTER=true` yet.** In a real probe, an on-topic search result scored 0.455, below the default threshold of 0.5, and a partly related result scored 0.523, higher than the on-topic one. With the filter on at the defaults, the on-topic source would be dropped and a partly related one kept. The relevance question has to be tuned first. Leave this switch `false` until it has been.
+
 Kept results stay in their original order. If no result reaches the threshold, the single highest-scoring result is kept (the first one on a tie), so the expert always has some context. An empty result list never calls Laya.
 
 ## Running Tests
