@@ -134,3 +134,64 @@ def test_bug_memos_reach_the_parent_graph(monkeypatch):
 
     out = parent.invoke({"topic": "t", "max_analysts": 1})
     assert len(out["memos"]) == 1
+
+
+RESULTS = [{"url": "a", "content": "A"}, {"url": "b", "content": "B"}, {"url": "c", "content": "C"}]
+
+
+def _filter_settings(monkeypatch, on):
+    monkeypatch.setenv("LAYA_SOURCE_FILTER", "true" if on else "false")
+    monkeypatch.setenv("LAYA_SOURCE_MIN_RELEVANCE", "0.5")
+    get_settings.cache_clear()
+    return get_settings()
+
+
+def _urls(results):
+    return [r["url"] for r in results]
+
+
+def test_filter_off_keeps_all_and_never_calls_laya(monkeypatch):
+    settings = _filter_settings(monkeypatch, False)
+    monkeypatch.setattr(decisions, "rate_sources", _raise)
+    assert nodes._filter_sources("q", RESULTS, settings) == RESULTS
+    get_settings.cache_clear()
+
+
+def test_filter_drops_below_threshold_and_keeps_order(monkeypatch):
+    settings = _filter_settings(monkeypatch, True)
+    monkeypatch.setattr(decisions, "rate_sources", lambda q, r: [0.9, 0.2, 0.5])
+    assert _urls(nodes._filter_sources("q", RESULTS, settings)) == ["a", "c"]
+    get_settings.cache_clear()
+
+
+def test_filter_keeps_best_when_all_below(monkeypatch):
+    settings = _filter_settings(monkeypatch, True)
+    monkeypatch.setattr(decisions, "rate_sources", lambda q, r: [0.1, 0.4, 0.3])
+    assert _urls(nodes._filter_sources("q", RESULTS, settings)) == ["b"]
+    get_settings.cache_clear()
+
+
+def test_filter_empty_results_returns_empty_without_laya(monkeypatch):
+    settings = _filter_settings(monkeypatch, True)
+    monkeypatch.setattr(decisions, "rate_sources", _raise)
+    assert nodes._filter_sources("q", [], settings) == []
+    get_settings.cache_clear()
+
+
+def test_search_web_passes_latest_question_to_filter(monkeypatch):
+    _filter_settings(monkeypatch, True)
+    seen = []
+
+    def fake_rate(question, results):
+        seen.append(question)
+        return [0.9, 0.1, 0.8]
+
+    monkeypatch.setattr(nodes, "_chat_model", lambda: FakeChat())
+    monkeypatch.setattr(nodes, "run_search", lambda query, settings: list(RESULTS))
+    monkeypatch.setattr(decisions, "rate_sources", fake_rate)
+    out = nodes.search_web({"messages": [HumanMessage("intro"), AIMessage("What drives cost?")]})
+    assert seen == ["What drives cost?"]
+    text = out["search_results"][0]
+    assert 'href="a"' in text and 'href="c"' in text
+    assert 'href="b"' not in text
+    get_settings.cache_clear()

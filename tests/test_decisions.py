@@ -122,6 +122,23 @@ def test_rate_sources_empty_list_does_not_load_model():
     assert decisions.rate_sources("q", []) == []
 
 
+def test_rate_sources_batch_length_mismatch_raises_laya_error(monkeypatch):
+    _use(monkeypatch, FakeModel(batch=[_noul(0.9), _noul(0.2)]))
+    results = [{"url": f"u{i}", "content": f"doc {i}"} for i in range(3)]
+    with pytest.raises(LayaError, match="2.*3|3.*2"):
+        decisions.rate_sources("q?", results)
+
+
+def test_malformed_result_raises_laya_error_not_key_error(monkeypatch):
+    class NoApproval:
+        def predict(self, state, questions):
+            return {"answers": {}}
+
+    _use(monkeypatch, NoApproval())
+    with pytest.raises(LayaError):
+        decisions.read_approval("ok")
+
+
 def test_load_failure_raises_laya_error_naming_engine(monkeypatch):
     def boom(device):
         raise OSError("no network")

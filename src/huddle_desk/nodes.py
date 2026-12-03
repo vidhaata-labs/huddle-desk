@@ -172,6 +172,18 @@ def generate_question(state: AnalystInterviewState):
     return {"messages": [question]}
 
 
+def _filter_sources(question: str, results: list[dict], settings) -> list[dict]:
+    """Keep results Laya rates relevant to the question; if none pass, keep the best one."""
+    if not settings.laya_source_filter or not results:
+        return results
+    scores = decisions.rate_sources(question, results)
+    kept = [r for r, s in zip(results, scores) if s >= settings.laya_source_min_relevance]
+    if not kept:
+        kept = [results[scores.index(max(scores))]]
+    logger.info("search_web: kept %d of %d sources", len(kept), len(results))
+    return kept
+
+
 # Search web
 @_logged
 def search_web(state: AnalystInterviewState):
@@ -186,6 +198,9 @@ def search_web(state: AnalystInterviewState):
 
     results = run_search(search_query.query, get_settings())
     logger.info("search_web: results=%d", len(results))
+
+    question = _message_text(state["messages"][-1])
+    results = _filter_sources(question, results, get_settings())
 
     return {"search_results": [format_documents(results)]}
 

@@ -113,7 +113,7 @@ flowchart TD
 
 1. **Panel and review** — the `analyst_review` subgraph runs `generate_analysts`, which asks the LLM for a panel of `max_analysts` analysts on the topic. Then `review_analysts` pauses the run. The reply is read by Laya, which decides whether it approves the panel or asks for changes. An approval continues the run. A change request regenerates the panel with that feedback, inside the subgraph. An unclear reply is asked again. An empty reply approves.
 2. **Fan-out** — `dispatch_interviews` starts one `analyst_interview` per analyst. They run in parallel.
-3. **Interview** — for each analyst, the expert is asked a question, `search_web` writes one search query and runs it on every provider in `SEARCH_PROVIDERS`, and `generate_answer` replies with the search results as context. This repeats until the expert has answered `MAX_TURNS` times.
+3. **Interview** — for each analyst, the expert is asked a question, `search_web` writes one search query and runs it on every provider in `SEARCH_PROVIDERS`, and `generate_answer` replies with the search results as context. If `LAYA_SOURCE_FILTER=true`, Laya first rates each result against the latest question and drops the ones below `LAYA_SOURCE_MIN_RELEVANCE`. This repeats until the expert has answered `MAX_TURNS` times.
 4. **Memo** — `write_section` turns the interview into a section memo. The memos from all analysts are collected in the report's state.
 5. **Writing** — the `report_writer` subgraph runs `write_report` to write the body. `write_introduction` and `write_conclusion` run at the same time.
 6. **Assembly** — `assemble_report` removes the leading `## Insights` heading and combines the introduction, body, conclusion and sources into `final_report`. The subgraph returns only `final_report` to the pipeline.
@@ -222,6 +222,15 @@ Laya is optional and off by default.
 > **Warning: do not enable `LAYA_EARLY_STOP=true` yet.** In a real probe, Laya scored a full interview with specific answers at 0.76 and a lone question with no expert answer at 0.85. Both are above the 0.7 threshold, so with early stop on, an interview would stop after almost any first answer. The statement that Laya judges against has to be tuned first. Leave this switch `false` until it has been.
 
 `MAX_TURNS` stays the hard limit: once the expert has answered `MAX_TURNS` times the memo is written and Laya is not called. At the default `MAX_TURNS=2`, early stop can only skip the second turn.
+
+### Relevance filter for search results
+
+| Variable | Default | Purpose |
+|----------|---------|---------|
+| `LAYA_SOURCE_FILTER` | `false` | When `true`, `search_web` keeps only the results Laya rates as relevant to the analyst's latest question |
+| `LAYA_SOURCE_MIN_RELEVANCE` | `0.5` | Minimum probability a result needs to be kept |
+
+Kept results stay in their original order. If no result reaches the threshold, the single highest-scoring result is kept (the first one on a tie), so the expert always has some context. An empty result list never calls Laya.
 
 ## Running Tests
 
