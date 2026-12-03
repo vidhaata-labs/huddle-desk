@@ -1,3 +1,5 @@
+import pytest
+import requests
 from langchain_core.messages import AIMessage, HumanMessage
 from langgraph.graph import END, START, StateGraph
 from langgraph.types import Send
@@ -171,3 +173,44 @@ def test_search_web_filters_by_the_search_query(monkeypatch):
     text = out["search_results"][0]
     assert 'href="a"' in text and 'href="c"' in text
     assert 'href="b"' not in text
+
+
+class FlakyChat(FakeChat):
+    """Fails the first `failures` calls with `error`, then answers normally."""
+
+    def __init__(self, error, failures):
+        self.error = error
+        self.failures = failures
+        self.calls = 0
+
+    def invoke(self, messages, **kwargs):
+        self.calls += 1
+        if self.calls <= self.failures:
+            raise self.error
+        return super().invoke(messages, **kwargs)
+
+
+def _run_interview(monkeypatch, chat):
+    monkeypatch.setattr(nodes, "_chat_model", lambda: chat)
+    monkeypatch.setattr(nodes, "run_search", lambda query, settings: [{"url": "u", "content": "c"}])
+    analyst = {"affiliation": "X", "name": "A", "role": "R", "description": "D"}
+    return interview_graph.invoke({"analyst": analyst, "messages": [HumanMessage("topic")], "max_turns": 1})
+
+
+def test_interview_survives_a_model_timeout(monkeypatch):
+    out = _run_interview(monkeypatch, FlakyChat(requests.ReadTimeout("slow"), failures=1))
+    assert len(out["memos"]) == 1
+
+
+def test_interview_stops_after_three_timeouts(monkeypatch):
+    chat = FlakyChat(requests.ReadTimeout("slow"), failures=99)
+    with pytest.raises(requests.ReadTimeout):
+        _run_interview(monkeypatch, chat)
+    assert chat.calls == 3
+
+
+def test_other_errors_are_not_retried(monkeypatch):
+    chat = FlakyChat(ValueError("bad request"), failures=99)
+    with pytest.raises(ValueError):
+        _run_interview(monkeypatch, chat)
+    assert chat.calls == 1

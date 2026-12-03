@@ -11,6 +11,7 @@ def test_defaults():
     assert s.google_model == "gemini-3.8-flash"
     assert s.groq_model == "openai/gpt-oss-120b"
     assert s.llm_temperature == 0.0
+    assert s.llm_timeout == 180.0
     assert s.section_thinking_enabled is False
     assert s.section_max_tokens == 4096
     assert s.report_max_tokens == 8192
@@ -70,6 +71,7 @@ def test_dotenv_loaded_once(monkeypatch):
 
 @pytest.mark.parametrize("name,value", [
     ("LLM_TEMPERATURE", "hot"),
+    ("LLM_TIMEOUT", "long"),
     ("SECTION_MAX_TOKENS", "many"),
     ("REPORT_MAX_TOKENS", "x"),
     ("SEARCH_MAX_RESULTS", "x"),

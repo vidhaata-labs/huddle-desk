@@ -64,3 +64,11 @@ def test_writer_accepts_an_explicit_token_cap():
     settings = Settings.from_env({"LLM_PROVIDER": "nvidia", "SECTION_MAX_TOKENS": "1234"})
     llm.invoke_writer(model, [HumanMessage(content="x")], settings, max_tokens=8192)
     assert ("bind", {"max_completion_tokens": 8192}) in model.calls
+
+
+def test_request_timeout_reaches_every_provider():
+    keys = {"NVIDIA_API_KEY": "fake", "GOOGLE_API_KEY": "fake", "GROQ_API_KEY": "fake", "LLM_TIMEOUT": "240"}
+    llm.get_llm.cache_clear()
+    assert llm.get_llm(Settings.from_env({"LLM_PROVIDER": "nvidia", **keys}))._client.timeout == 240
+    assert llm.get_llm(Settings.from_env({"LLM_PROVIDER": "google", **keys})).timeout == 240
+    assert llm.get_llm(Settings.from_env({"LLM_PROVIDER": "groq", **keys})).request_timeout == 240

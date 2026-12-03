@@ -162,6 +162,7 @@ cp .env.example .env        # macOS / Linux
 | `LLM_PROVIDER` | `nvidia` | `nvidia`, `google` or `groq` |
 | `NVIDIA_MODEL` / `GOOGLE_MODEL` / `GROQ_MODEL` | `nvidia/nemotron-3-ultra-550b-a55b` / `gemini-3.8-flash` / `openai/gpt-oss-120b` | Model for each provider |
 | `LLM_TEMPERATURE` | `0` | Sampling temperature |
+| `LLM_TIMEOUT` | `180` | Seconds to wait for a model reply. Timeouts and dropped connections are tried up to 3 times |
 | `SEARCH_PROVIDERS` | `tavily,crw` | Search providers that run in parallel for each interview turn |
 | `SEARCH_MAX_RESULTS` | `3` | Results requested from each provider |
 | `DEFAULT_MAX_ANALYSTS` | `3` | Panel size when the run input does not set `max_analysts` |
