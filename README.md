@@ -219,6 +219,8 @@ Laya is optional and off by default.
 | `LAYA_EARLY_STOP` | `false` | When `true`, after each expert answer Laya judges whether the interview already has enough, and the interview ends early if it does |
 | `LAYA_EARLY_STOP_MIN_CONFIDENCE` | `0.7` | Minimum probability Laya needs before the interview stops early |
 
+> **Warning: do not enable `LAYA_EARLY_STOP=true` yet.** In a real probe, Laya scored a full interview with specific answers at 0.76 and a lone question with no expert answer at 0.85. Both are above the 0.7 threshold, so with early stop on, an interview would stop after almost any first answer. The statement that Laya judges against has to be tuned first. Leave this switch `false` until it has been.
+
 `MAX_TURNS` stays the hard limit: once the expert has answered `MAX_TURNS` times the memo is written and Laya is not called. At the default `MAX_TURNS=2`, early stop can only skip the second turn.
 
 ## Running Tests
