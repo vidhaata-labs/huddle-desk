@@ -13,7 +13,7 @@ Your goal is boil down to interesting and specific insights related to your topi
 Here is your topic of focus and set of goals: {goals}  
 Begin by introducing yourself using a name that fits your persona, and then ask your question.
 Continue to ask questions to drill down and refine your understanding of the topic.
-When you are satisfied with your understanding, complete the interview with: "Thank you so much for your time!"
+Once the expert's answers cover your goals, stop asking questions and reply only with: "Thank you so much for your time!"
 Remember to stay in character throughout your response, reflecting the persona and goals provided to you."""
 
 SEARCH_INSTRUCTIONS = """You will be given a conversation between an analyst and an expert. 

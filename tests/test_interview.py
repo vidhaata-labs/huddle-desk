@@ -117,6 +117,44 @@ def test_bug_memos_reach_the_parent_graph(monkeypatch):
     assert len(out["memos"]) == 1
 
 
+INTERVIEW = {
+    "analyst": {"affiliation": "X", "name": "A", "role": "R", "description": "D"},
+    "search_results": [],
+    "messages": [
+        HumanMessage("topic"),
+        AIMessage("question 1"),
+        AIMessage("answer 1", name="expert"),
+        AIMessage("question 2"),
+    ],
+}
+
+
+def _messages_sent(monkeypatch, node, state):
+    sent = []
+
+    class Chat(FakeChat):
+        def invoke(self, messages, **kwargs):
+            sent.extend((m.type, m.content) for m in messages[1:])
+            return AIMessage(content="reply")
+
+    monkeypatch.setattr(nodes, "_chat_model", lambda: Chat())
+    node(state)
+    return sent
+
+
+def test_analyst_sees_the_expert_as_the_other_speaker(monkeypatch):
+    state = {**INTERVIEW, "messages": INTERVIEW["messages"][:3]}
+    assert _messages_sent(monkeypatch, nodes.generate_question, state) == [
+        ("human", "topic"), ("ai", "question 1"), ("human", "answer 1"),
+    ]
+
+
+def test_expert_sees_the_analyst_as_the_other_speaker(monkeypatch):
+    assert _messages_sent(monkeypatch, nodes.generate_answer, INTERVIEW) == [
+        ("human", "topic"), ("human", "question 1"), ("ai", "answer 1"), ("human", "question 2"),
+    ]
+
+
 RESULTS = [{"url": "a", "content": "A"}, {"url": "b", "content": "B"}, {"url": "c", "content": "C"}]
 
 
