@@ -27,6 +27,7 @@ huddle-desk/
 │   ├── llm.py                  # LLM router: NVIDIA, Google and Groq
 │   ├── tools.py                # Search tools: Tavily and fastCRW
 │   ├── search.py               # Runs the enabled search providers in parallel and merges results
+│   ├── decisions.py            # The only module that imports Laya (approval, early stop, source rating)
 │   ├── objects.py              # Pydantic models: Analyst, AnalystPanel, SearchQuery
 │   ├── prompts.py              # Prompt templates
 │   ├── states.py               # LangGraph state schemas
@@ -56,6 +57,7 @@ huddle-desk/
 | Search router | `search.py` | `run_search` runs every provider in `SEARCH_PROVIDERS` concurrently, merges the results, and raises `SearchError` only if all of them fail. `format_documents` renders the results for the prompts. |
 | Config | `config.py` | `Settings` (a frozen dataclass). `get_settings()` calls `load_dotenv()` once, builds the settings, configures logging, and logs a summary without any keys. Bad values raise `ConfigError`, which names the variable. |
 | Logging | `logging_setup.py` | A console handler and a `TimedRotatingFileHandler` that rolls daily into `logs/huddle-desk.log`. |
+| Decisions | `decisions.py` | The only module that imports `laya`. `read_approval` classifies the reviewer's reply as approve, revise or unsure. `interview_done` and `rate_sources` give yes/no probabilities for early stop and source filtering. Laya loads once with the vega engine; failures raise `LayaError`. |
 | Checkpoints | `langgraph.json` | `checkpointer.serde.allowed_msgpack_modules` allowlists `Analyst`, so saved state restores without a warning. |
 
 ### LangGraph flow
@@ -129,6 +131,8 @@ flowchart TD
 | `GROQ_API_KEY` | `LLM_PROVIDER=groq` | https://console.groq.com/keys |
 | `TAVILY_API_KEY` | `tavily` is in `SEARCH_PROVIDERS` (the default) | https://app.tavily.com/home |
 | `CRW_API_KEY` | `crw` is in `SEARCH_PROVIDERS` (the default) | https://fastcrw.com |
+
+Laya needs no API key, but it pulls in PyTorch, and the first run downloads the model checkpoint (about 0.8 GB).
 
 `LANGSMITH_API_KEY` is optional. Set it to send traces to LangSmith.
 
