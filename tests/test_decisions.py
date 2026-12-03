@@ -63,9 +63,13 @@ def test_approval_at_threshold_is_decided(monkeypatch):
     assert _approval(monkeypatch, _panel(0.7), _panel(0.7)).outcome == "approve"
 
 
-def test_revise_comes_from_the_base_checkpoint(monkeypatch):
-    assert _approval(monkeypatch, _panel(0.1, 0.85), _panel(0.3, 0.4)) == ApprovalDecision("revise", 0.85)
-    assert _approval(monkeypatch, _panel(0.2, 0.69), _panel(0.3, 0.4)).outcome == "unsure"
+def test_revise_confidence_comes_from_the_base_checkpoint(monkeypatch):
+    assert _approval(monkeypatch, _panel(0.1, 0.85), _panel(0.2, 0.55)) == ApprovalDecision("revise", 0.85)
+    assert _approval(monkeypatch, _panel(0.2, 0.69), _panel(0.2, 0.6)).outcome == "unsure"
+
+
+def test_revise_needs_support_from_the_second_checkpoint(monkeypatch):
+    assert _approval(monkeypatch, _panel(0.1, 0.85), _panel(0.2, 0.54)).outcome == "unsure"
 
 
 def test_unclear_reply_is_unsure(monkeypatch):
@@ -76,6 +80,7 @@ def test_low_threshold_never_turns_a_change_request_into_an_approval(monkeypatch
     monkeypatch.setenv("LAYA_APPROVAL_MIN_CONFIDENCE", "0.2")
     get_settings.cache_clear()
     assert _approval(monkeypatch, _panel(0.3, 0.6), _panel(0.3, 0.6)).outcome == "revise"
+    assert _approval(monkeypatch, _panel(0.6, 0.1), _panel(0.3, 0.1)).outcome == "unsure"
 
 
 def test_interview_done_reads_only_the_latest_analyst_message(monkeypatch):

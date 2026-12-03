@@ -22,9 +22,10 @@ pytestmark = pytest.mark.skipif(
         ("go ahead", "approve"),
         ("swap the economist for a regulator", "revise"),
         # The phrasing CLARIFY_QUESTION suggests must always get a reviewer out of the loop
-        ("No, change this: remove the banker", "revise"),
-        ("No, change this: add more practitioners", "revise"),
-        ("No, change this: focus more on security", "revise"),
+        ("Please revise: remove the banker", "revise"),
+        ("Please revise: add more practitioners", "revise"),
+        ("Please revise: focus more on security", "revise"),
+        ("Please revise: I need local voices", "revise"),
     ],
 )
 def test_reply_is_read_as(reply, expected):
@@ -33,11 +34,16 @@ def test_reply_is_read_as(reply, expected):
 
 @pytest.mark.parametrize(
     "reply",
-    ["hmm", "maybe", "not sure", "no", "I want more practitioners", "good, but add a historian",
-     "approved apart from the last one", "yes, though I'd drop the banker"],
+    ["I want more practitioners", "good, but add a historian", "approved apart from the last one",
+     "yes, though I'd drop the banker"],
 )
-def test_unclear_or_conditional_reply_never_approves(reply):
+def test_change_request_never_approves(reply):
     assert decisions.read_approval(reply).outcome != "approve"
+
+
+@pytest.mark.parametrize("reply", ["...", "stop", "hmm", "maybe", "not sure", "no"])
+def test_unclear_reply_is_asked_again(reply):
+    assert decisions.read_approval(reply).outcome == "unsure"
 
 
 @pytest.mark.parametrize(

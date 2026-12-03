@@ -14,7 +14,7 @@ The LLM provider (NVIDIA, Google or Groq) and the search providers (Tavily and f
 huddle-desk/
 ├── pyproject.toml              # Project config, build backend and dev dependencies
 ├── uv.lock                     # Locked dependency versions
-├── langgraph.json              # Registers the three graphs for `langgraph dev`
+├── langgraph.json              # Registers the four graphs for `langgraph dev`
 ├── .env.example                # Template for every setting (copy to .env)
 ├── .env                        # Your local secrets (gitignored)
 ├── .python-version             # Python 3.13
@@ -49,7 +49,7 @@ huddle-desk/
 |-------|-------|----------------|
 | Graphs | `graphs/` | Four compiled LangGraph graphs. `research_pipeline` runs `analyst_review` as a subgraph, then `analyst_interview` as a subgraph once per analyst, then `report_writer` as a subgraph. `report_writer` takes only `topic` and `memos` in, and returns only `final_report`. |
 | Nodes | `nodes.py` | The steps: `generate_analysts`, `review_analysts`, `generate_question`, `search_web`, `generate_answer`, `write_section`, `write_report`, `write_introduction`, `write_conclusion`, `assemble_report`. Each is wrapped by `_logged`, which logs its start, duration and failures. |
-| Routing | `routing.py` | `route_after_review` (approve or revise the panel), `route_interview_turn` (ask again or write the memo), `dispatch_interviews` (fan out one interview per analyst with `Send`). |
+| Routing | `routing.py` | `route_after_review` (approve or revise the panel), `route_after_question` (search, or write the memo if the analyst signed off), `route_interview_turn` (ask again or write the memo), `dispatch_interviews` (fan out one interview per analyst with `Send`). |
 | State | `states.py` | `AnalystReviewState`, `AnalystInterviewState` (a `MessagesState`), `ReportWriterState` with its `ReportWriterInput` and `ReportWriterOutput` schemas, and `ResearchPipelineState`. `search_results` and `memos` are reducers that append (`operator.add`). |
 | Output models | `objects.py` | `AnalystPanel` (the structured output of analyst generation), `Analyst`, and `SearchQuery`. |
 | LLM router | `llm.py` | `get_llm(settings)` builds the chat model for `LLM_PROVIDER` (`ChatNVIDIA`, `ChatGoogleGenerativeAI` or `ChatGroq`). `invoke_writer` applies the right token cap for each provider and NVIDIA thinking mode. |
@@ -80,9 +80,10 @@ flowchart TD
 flowchart TD
     START([START]) --> GQ[generate_question]
     GQ --> SW[search_web]
+    GQ -- "LAYA_EARLY_STOP=true and the analyst signed off" --> WS[write_section]
     SW --> GAN[generate_answer]
-    GAN -- "answers < max_turns (and Laya, if LAYA_EARLY_STOP=true, says not done)" --> GQ
-    GAN -- "answers >= max_turns (or Laya says done)" --> WS[write_section]
+    GAN -- "answers < max_turns" --> GQ
+    GAN -- "answers >= max_turns" --> WS
     WS --> END([END])
 ```
 
@@ -201,7 +202,9 @@ The run pauses at `review_analysts` and shows the proposed analysts. Resume it w
 
 - An approving reply (for example yes, ok, looks good, approve) or an empty reply continues the run.
 - A change request regenerates the panel with that text as feedback.
-- If Laya cannot tell which, the run pauses again and asks for "approve", or "No, change this:" followed by the changes you want.
+- If Laya cannot tell which, the run pauses again and asks for "approve", or "Please revise:" followed by the changes you want.
+
+Start change requests with "Please revise:". Laya reads that reliably, but it can mistake a loosely worded request such as "I need local voices" for an approval.
 
 When the run finishes, its output includes `final_report`, the Markdown report.
 
@@ -226,7 +229,7 @@ Panel approval always uses Laya. The two features below are optional and off by 
 | `LAYA_EARLY_STOP` | `false` | When `true`, the interview ends once Laya reads the analyst's latest message as a sign-off. The analyst is prompted to sign off when satisfied |
 | `LAYA_EARLY_STOP_MIN_CONFIDENCE` | `0.7` | Minimum probability Laya needs before the interview stops early |
 
-`MAX_TURNS` stays the hard limit: once the expert has answered `MAX_TURNS` times the memo is written and Laya is not called. Early stop has no effect at the default `MAX_TURNS=2`; set it to 3 or more.
+`MAX_TURNS` stays the hard limit: once the expert has answered `MAX_TURNS` times the memo is written and Laya is not called. Early stop saves the most when `MAX_TURNS` is above 2.
 
 ### Relevance filter for search results
 

@@ -17,7 +17,8 @@ from huddle_desk.states import EXPERT_NAME
 logger = logging.getLogger(__name__)
 
 SECOND_CHECKPOINT = "typed-decisions"  # subfolder of LAYA_MODEL
-SIGN_OFF_CHARS = 400  # a sign-off is at the end of a message; this fits Laya's 512-token window
+REVISE_FLOOR = 0.55  # the least the second checkpoint must give a change request; measured, see the notes
+SIGN_OFF_CHARS = 400  # a sign-off is at the end of a message
 
 APPROVAL_QUESTIONS = {
     "panel": {
@@ -83,7 +84,7 @@ def _run(call, subfolder: str | None = None):
 
 
 def read_approval(reply: str) -> ApprovalDecision:
-    """Read a reviewer's reply. An approval needs both checkpoints to agree."""
+    """Read a reviewer's reply. Both checkpoints must support the outcome; otherwise it is unsure."""
     logger.debug("read_approval: reply=%r", reply)
 
     def ask(model):
@@ -93,9 +94,13 @@ def read_approval(reply: str) -> ApprovalDecision:
     main = _run(ask)
     second = _run(ask, SECOND_CHECKPOINT)
     top = max(main, key=main.get)
-    confidence = min(main["approve"], second["approve"]) if top == "approve" else main[top]
-    decided = top != "unclear" and confidence >= get_settings().laya_approval_min_confidence
-    outcome = top if decided else "unsure"
+    if top == "approve":
+        confidence = min(main["approve"], second["approve"])
+        agreed = max(second, key=second.get) == "approve"
+    else:
+        confidence = main[top]
+        agreed = top == "revise" and second["revise"] >= REVISE_FLOOR
+    outcome = top if agreed and confidence >= get_settings().laya_approval_min_confidence else "unsure"
     logger.info("read_approval: outcome=%s confidence=%.2f", outcome, confidence)
     return ApprovalDecision(outcome, confidence)
 

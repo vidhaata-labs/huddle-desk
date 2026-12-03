@@ -24,16 +24,8 @@ def test_route_uses_env_default_when_state_omits_max_turns(monkeypatch):
     assert routing.route_interview_turn(state) == "write_section"
 
 
-ANALYST_DICT = {"affiliation": "X", "name": "A", "role": "R", "description": "D"}
-
-
-def _early_stop_state(answers, max_turns):
-    expert = AIMessage(content="a", name="expert")
-    return {
-        "analyst": ANALYST_DICT,
-        "messages": [HumanMessage(content="q")] + [expert] * answers,
-        "max_turns": max_turns,
-    }
+def _raise(*args, **kwargs):
+    raise AssertionError("Laya must not be called")
 
 
 def _set_early_stop(monkeypatch, value):
@@ -41,32 +33,40 @@ def _set_early_stop(monkeypatch, value):
     get_settings.cache_clear()
 
 
-def _raise(*args, **kwargs):
-    raise AssertionError("Laya must not be called")
+def _after_question(answers):
+    turns = [AIMessage(content="q"), AIMessage(content="a", name="expert")] * answers
+    return {"messages": [HumanMessage(content="topic"), *turns, AIMessage(content="latest question")]}
 
 
 def test_early_stop_off_never_calls_laya(monkeypatch):
-    _set_early_stop(monkeypatch, "false")
     monkeypatch.setattr(decisions, "interview_done", _raise)
-    assert routing.route_interview_turn(_early_stop_state(1, 3)) == "generate_question"
+    assert routing.route_after_question(_after_question(1)) == "search_web"
 
 
-def test_early_stop_on_and_done_writes_section(monkeypatch):
+def test_early_stop_needs_an_expert_answer_first(monkeypatch):
+    _set_early_stop(monkeypatch, "true")
+    monkeypatch.setattr(decisions, "interview_done", _raise)
+    assert routing.route_after_question(_after_question(0)) == "search_web"
+
+
+def test_early_stop_follows_laya(monkeypatch):
     _set_early_stop(monkeypatch, "true")
     monkeypatch.setattr(decisions, "interview_done", lambda m: decisions.InterviewDecision(True, 0.9))
-    assert routing.route_interview_turn(_early_stop_state(1, 3)) == "write_section"
-
-
-def test_early_stop_on_and_not_done_asks_again(monkeypatch):
-    _set_early_stop(monkeypatch, "true")
+    assert routing.route_after_question(_after_question(1)) == "write_section"
     monkeypatch.setattr(decisions, "interview_done", lambda m: decisions.InterviewDecision(False, 0.3))
-    assert routing.route_interview_turn(_early_stop_state(1, 3)) == "generate_question"
+    assert routing.route_after_question(_after_question(1)) == "search_web"
 
 
-def test_max_turns_cap_wins_without_calling_laya(monkeypatch):
+def test_sign_off_ends_the_interview_without_another_search(monkeypatch):
     _set_early_stop(monkeypatch, "true")
-    monkeypatch.setattr(decisions, "interview_done", _raise)
-    assert routing.route_interview_turn(_early_stop_state(2, 2)) == "write_section"
+    searches = []
+    monkeypatch.setattr(nodes, "_chat_model", lambda: FakeChat())
+    monkeypatch.setattr(nodes, "run_search", lambda query, settings: searches.append(query) or [])
+    monkeypatch.setattr(decisions, "interview_done", lambda m: decisions.InterviewDecision(True, 0.9))
+    analyst = {"affiliation": "X", "name": "A", "role": "R", "description": "D"}
+    out = interview_graph.invoke({"analyst": analyst, "messages": [HumanMessage("topic")], "max_turns": 5})
+    assert len(searches) == 1
+    assert len(out["memos"]) == 1
 
 
 class FakeStructured:

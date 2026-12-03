@@ -26,10 +26,12 @@ from huddle_desk.states import EXPERT_NAME, AnalystInterviewState, AnalystReview
 logger = logging.getLogger(__name__)
 
 REVIEW_QUESTION = "Are these analysts okay for you?"
-REVIEW_INSTRUCTIONS = "Reply to approve the panel, or describe the changes you want."
+REVIEW_INSTRUCTIONS = (
+    "Reply 'approve' to continue, or start with 'Please revise:' and describe the changes you want."
+)
 CLARIFY_QUESTION = (
     "I couldn't tell whether that's an approval. Reply 'approve' to continue, "
-    "or start with 'No, change this:' and describe the changes you want."
+    "or start with 'Please revise:' and describe the changes you want."
 )
 
 

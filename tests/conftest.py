@@ -18,11 +18,19 @@ def _isolate_logging(tmp_path, monkeypatch):
 
 @pytest.fixture(autouse=True)
 def _isolated_laya_switches(monkeypatch):
-    """Keep the optional Laya switches off, and drop cached settings, for every test."""
+    """Give every test the default Laya settings, whatever the developer's .env says."""
     from huddle_desk.config import get_settings
 
-    monkeypatch.setenv("LAYA_EARLY_STOP", "false")
-    monkeypatch.setenv("LAYA_SOURCE_FILTER", "false")
+    for name, value in {
+        "LAYA_MODEL": "convaiinnovations/laya",
+        "LAYA_DEVICE": "auto",
+        "LAYA_APPROVAL_MIN_CONFIDENCE": "0.7",
+        "LAYA_EARLY_STOP": "false",
+        "LAYA_EARLY_STOP_MIN_CONFIDENCE": "0.7",
+        "LAYA_SOURCE_FILTER": "false",
+        "LAYA_SOURCE_MIN_RELEVANCE": "0.25",
+    }.items():
+        monkeypatch.setenv(name, value)
     get_settings.cache_clear()
     yield
     get_settings.cache_clear()

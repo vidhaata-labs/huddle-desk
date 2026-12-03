@@ -12,26 +12,26 @@ How the questions in `src/huddle_desk/decisions.py` were chosen. This replaces t
 | Typed decisions | same, `subfolder="typed-decisions"` | Used. Best at spotting real approvals and interview sign-offs |
 | Vega (0.8B reader) | `laya.load(vegaml=True)` | Dropped. Approved "hmm", "maybe" and "I want more practitioners" |
 
-Each checkpoint used is about 800 MB. Both have a 512-token window, of which the question gets at most 192. They return no `abstain` or `route`, so a low probability is what means "unsure".
+Each checkpoint used is about 800 MB. The base checkpoint reads 512 tokens, of which the question gets at most 192. The typed-decisions checkpoint reads 1024, with 256 for the question. They return no `abstain` or `route`, so a low probability is what means "unsure".
 
 Output keys: `choice` answers have `probabilities` per label, and `noul` answers have `noul`, the probability of yes. `predict_batch` returns one result per state, in order. Results were identical across processes.
 
 ## Panel approval
 
-Approve needs "approve" at 0.7 or more from both checkpoints. Revise needs "revise" at 0.7 or more from the base checkpoint. Anything else asks again.
+Approve needs "approve" at 0.7 or more from both checkpoints. Revise needs "revise" at 0.7 or more from the base checkpoint and at 0.55 or more from the other. Without that floor, "stop" and "..." regenerated the panel. Anything else asks again.
 
 Held-out replies, not used for tuning:
 
 | Reply type | Approved | Revised | Asked again |
 | --- | --- | --- | --- |
 | Approval (15) | 15 | 0 | 0 |
-| Approval with a condition (12) | 0 | 1 | 11 |
-| Change request (8) | 1 | 4 | 3 |
+| Approval with a condition (12) | 0 | 0 | 12 |
+| Change request (8) | 1 | 2 | 5 |
 | Unclear (8) | 0 | 0 | 8 |
 
 The wrong approval was "I need local voices". All six replies of the pre-build gate pass.
 
-Change requests are often asked again, so `CLARIFY_QUESTION` suggests starting with "No, change this:". With that prefix, 57 of 64 change requests were read as revise. The lowest-scoring misses were replies that go on to say "approve" or "approved".
+Change requests are often asked again, so both review prompts suggest starting with "Please revise:". With that prefix, all 35 change requests tried were read as revise. The prefix was chosen on those same 35.
 
 ## Early stop
 
