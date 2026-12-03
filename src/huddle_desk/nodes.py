@@ -7,6 +7,7 @@ from langchain_core.language_models import BaseChatModel
 from langgraph.errors import GraphBubbleUp
 from langgraph.types import interrupt
 
+from huddle_desk import decisions
 from huddle_desk.config import get_settings
 from huddle_desk.llm import get_llm, invoke_writer
 from huddle_desk.objects import Analyst, AnalystPanel, SearchQuery
@@ -23,6 +24,15 @@ from huddle_desk.search import format_documents, run_search
 from huddle_desk.states import EXPERT_NAME, AnalystInterviewState, AnalystReviewState, ReportWriterState
 
 logger = logging.getLogger(__name__)
+
+REVIEW_QUESTION = "Are these analysts okay for you?"
+REVIEW_INSTRUCTIONS = (
+    "Reply 'approve' to continue, or start with 'Please revise:' and describe the changes you want."
+)
+CLARIFY_QUESTION = (
+    "I couldn't tell whether that's an approval. Reply 'approve' to continue, "
+    "or start with 'Please revise:' and describe the changes you want."
+)
 
 
 def _logged(node):
@@ -106,26 +116,34 @@ def review_analysts(state: AnalystReviewState):
     This is where the human gives feedback about the analysts given.
     """
 
-    # Interrupt the flow and ask the human for feedback
-    feedback = interrupt({
-        "question": "Are these analysts okay for you?",
-        "analysts": [
-            analyst.model_dump() if hasattr(analyst, "model_dump") else analyst for analyst in state.get("analysts", [])
-        ],
-        "instructions": "Return the feedback to regenerate the analysts "
-        "or return empty/yes/perfect/continue/okay to approve and continue the graph."
-    })
+    analysts = [
+        analyst.model_dump() if hasattr(analyst, "model_dump") else analyst for analyst in state.get("analysts", [])
+    ]
+    question = REVIEW_QUESTION
+    while True:
+        reply = interrupt({
+            "question": question,
+            "analysts": analysts,
+            "instructions": REVIEW_INSTRUCTIONS,
+        })
 
-    # Validate the feedback and return it if valid, and return None otherwise
-    if isinstance(feedback, str):
-        feedback = feedback.strip()
-        if feedback and feedback.lower() not in ["yes", "perfect", "continue", "okay"]:
+        # An empty reply, or one that is not text, approves the panel without asking Laya
+        if not isinstance(reply, str) or not reply.strip():
+            logger.info("review_analysts: panel approved")
+            return {"human_feedback": None}
+
+        reply = reply.strip()
+        decision = decisions.read_approval(reply)
+        if decision.outcome == "approve":
+            logger.info("review_analysts: panel approved")
+            return {"human_feedback": None}
+        if decision.outcome == "revise":
             logger.info("review_analysts: revision requested")
-            logger.debug("review_analysts feedback: %s", feedback)
-            return {"human_feedback": feedback}
+            logger.debug("review_analysts feedback: %s", reply)
+            return {"human_feedback": reply}
 
-    logger.info("review_analysts: panel approved")
-    return {"human_feedback": None}
+        logger.info("review_analysts: reply unclear, asking again")
+        question = CLARIFY_QUESTION
 
 
 # Generate question
@@ -157,6 +175,18 @@ def generate_question(state: AnalystInterviewState):
     return {"messages": [question]}
 
 
+def _filter_sources(query: str, results: list[dict], settings) -> list[dict]:
+    """Keep results Laya rates relevant to the search query; if none pass, keep the best one."""
+    if not settings.laya_source_filter or not results:
+        return results
+    scores = decisions.rate_sources(query, results)
+    kept = [r for r, s in zip(results, scores) if s >= settings.laya_source_min_relevance]
+    if not kept:
+        kept = [results[scores.index(max(scores))]]
+    logger.info("search_web: kept %d of %d sources", len(kept), len(results))
+    return kept
+
+
 # Search web
 @_logged
 def search_web(state: AnalystInterviewState):
@@ -169,8 +199,11 @@ def search_web(state: AnalystInterviewState):
         [SystemMessage(content=SEARCH_INSTRUCTIONS), *state["messages"]]
     )
 
-    results = run_search(search_query.query, get_settings())
+    settings = get_settings()
+    results = run_search(search_query.query, settings)
     logger.info("search_web: results=%d", len(results))
+
+    results = _filter_sources(search_query.query, results, settings)
 
     return {"search_results": [format_documents(results)]}
 

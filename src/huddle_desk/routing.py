@@ -5,6 +5,7 @@ from langchain.messages import AIMessage, HumanMessage
 from langgraph.graph import END
 from langgraph.types import Send
 
+from huddle_desk import decisions
 from huddle_desk.config import get_settings
 from huddle_desk.states import EXPERT_NAME, AnalystInterviewState, AnalystReviewState, ResearchPipelineState
 
@@ -18,6 +19,16 @@ def route_after_review(state: AnalystReviewState) -> Literal["generate_analysts"
         return "generate_analysts"
     logger.info("route_after_review: finishing review")
     return END
+
+
+def route_after_question(state: AnalystInterviewState) -> Literal["search_web", "write_section"]:
+    """With LAYA_EARLY_STOP on, write the memo once the analyst signs off instead of searching for a goodbye."""
+    messages = state["messages"]
+    answers = sum(isinstance(msg, AIMessage) and msg.name == EXPERT_NAME for msg in messages)
+    if answers and get_settings().laya_early_stop and decisions.interview_done(messages).done:
+        logger.info("route_after_question: analyst signed off after %d answers", answers)
+        return "write_section"
+    return "search_web"
 
 
 def route_interview_turn(state: AnalystInterviewState) -> Literal["generate_question", "write_section"]:

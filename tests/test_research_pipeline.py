@@ -72,7 +72,7 @@ def test_report_writer_graph_writes_the_parts_and_assembles_them():
     assert {"write_report", "write_introduction", "write_conclusion", "assemble_report"} <= nodes_in_graph
 
 
-def test_review_feedback_loops_inside_the_subgraph_and_approval_reaches_interviews(monkeypatch):
+def test_review_feedback_loops_inside_the_subgraph_and_approval_reaches_interviews(monkeypatch, keyword_approval):
     fake = FakePanelModel()
     monkeypatch.setattr(nodes, "_chat_model", lambda: fake)
     # Stop before the interviews, so the test makes no search or model calls after approval.
@@ -92,7 +92,7 @@ def test_review_feedback_loops_inside_the_subgraph_and_approval_reaches_intervie
     assert fake.calls == 2
 
 
-def test_full_run_writes_each_memo_once_and_assembles_the_report(monkeypatch):
+def test_full_run_writes_each_memo_once_and_assembles_the_report(monkeypatch, keyword_approval):
     fake = FakePipelineModel()
     monkeypatch.setattr(nodes, "_chat_model", lambda: fake)
     monkeypatch.setattr(nodes, "run_search", lambda query, settings: [{"url": "u", "content": "c"}])

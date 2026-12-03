@@ -21,6 +21,7 @@ logger = logging.getLogger(__name__)
 LLM_PROVIDERS = ("nvidia", "google", "groq")
 SEARCH_PROVIDERS = ("tavily", "crw")
 LOG_LEVELS = ("DEBUG", "INFO", "WARNING", "ERROR", "CRITICAL")
+LAYA_DEVICES = ("auto", "cpu", "cuda", "mps")
 
 
 class ConfigError(ValueError):
@@ -50,6 +51,13 @@ class Settings:
     log_level: str
     log_dir: Path
     log_retention_days: int
+    laya_model: str
+    laya_device: str
+    laya_approval_min_confidence: float
+    laya_early_stop: bool
+    laya_early_stop_min_confidence: float
+    laya_source_filter: bool
+    laya_source_min_relevance: float
 
     @classmethod
     def from_env(cls, environ: Mapping[str, str]) -> "Settings":
@@ -87,6 +95,13 @@ class Settings:
             log_level=log_level,
             log_dir=Path(get("LOG_DIR", "logs")),
             log_retention_days=_number("LOG_RETENTION_DAYS", get("LOG_RETENTION_DAYS", "7"), int),
+            laya_model=get("LAYA_MODEL", "convaiinnovations/laya"),
+            laya_device=_choice("LAYA_DEVICE", get("LAYA_DEVICE", "auto"), LAYA_DEVICES),
+            laya_approval_min_confidence=_unit_float("LAYA_APPROVAL_MIN_CONFIDENCE", get("LAYA_APPROVAL_MIN_CONFIDENCE", "0.7")),
+            laya_early_stop=_bool("LAYA_EARLY_STOP", get("LAYA_EARLY_STOP", "false")),
+            laya_early_stop_min_confidence=_unit_float("LAYA_EARLY_STOP_MIN_CONFIDENCE", get("LAYA_EARLY_STOP_MIN_CONFIDENCE", "0.7")),
+            laya_source_filter=_bool("LAYA_SOURCE_FILTER", get("LAYA_SOURCE_FILTER", "false")),
+            laya_source_min_relevance=_unit_float("LAYA_SOURCE_MIN_RELEVANCE", get("LAYA_SOURCE_MIN_RELEVANCE", "0.25")),
         )
 
 
@@ -111,6 +126,13 @@ def _number(name: str, value: str, kind: type) -> int | float:
         raise ConfigError(f"{name} must be a {kind.__name__}; got {value!r}") from None
 
 
+def _unit_float(name: str, value: str) -> float:
+    number = _number(name, value, float)
+    if not 0 <= number <= 1:
+        raise ConfigError(f"{name} must be a number from 0 to 1; got {value!r}")
+    return number
+
+
 def _bool(name: str, value: str) -> bool:
     lowered = value.strip().lower()
     if lowered == "true":
@@ -128,10 +150,12 @@ def get_settings() -> Settings:
     configure_logging(settings)
     model = {"nvidia": settings.nvidia_model, "google": settings.google_model, "groq": settings.groq_model}
     logger.info(
-        "settings: llm_provider=%s llm_model=%s search_providers=%s log_level=%s",
+        "settings: llm_provider=%s llm_model=%s search_providers=%s log_level=%s laya_early_stop=%s laya_source_filter=%s",
         settings.llm_provider,
         model[settings.llm_provider],
         ",".join(settings.search_providers),
         settings.log_level,
+        settings.laya_early_stop,
+        settings.laya_source_filter,
     )
     return settings
