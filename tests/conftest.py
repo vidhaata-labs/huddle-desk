@@ -16,6 +16,18 @@ def _isolate_logging(tmp_path, monkeypatch):
             handler.close()
 
 
+@pytest.fixture
+def keyword_approval(monkeypatch):
+    """Stand in for Laya's approval reading: 'yes' and 'approve' approve, anything else revises."""
+    from huddle_desk import decisions
+
+    def _read(reply):
+        outcome = "approve" if reply.strip().lower() in ("yes", "approve") else "revise"
+        return decisions.ApprovalDecision(outcome, 1.0)
+
+    monkeypatch.setattr(decisions, "read_approval", _read)
+
+
 @pytest.fixture(autouse=True)
 def _no_real_laya(monkeypatch):
     """Tests must never load Laya (torch and a checkpoint download). Patch decisions._load."""

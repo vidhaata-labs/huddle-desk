@@ -111,7 +111,7 @@ flowchart TD
 
 ### Flow Summary
 
-1. **Panel and review** — the `analyst_review` subgraph runs `generate_analysts`, which asks the LLM for a panel of `max_analysts` analysts on the topic. Then `review_analysts` pauses the run. Resuming with `yes` approves the panel. Resuming with any other text regenerates the panel with that feedback, inside the subgraph.
+1. **Panel and review** — the `analyst_review` subgraph runs `generate_analysts`, which asks the LLM for a panel of `max_analysts` analysts on the topic. Then `review_analysts` pauses the run. The reply is read by Laya, which decides whether it approves the panel or asks for changes. An approval continues the run. A change request regenerates the panel with that feedback, inside the subgraph. An unclear reply is asked again. An empty reply approves.
 2. **Fan-out** — `dispatch_interviews` starts one `analyst_interview` per analyst. They run in parallel.
 3. **Interview** — for each analyst, the expert is asked a question, `search_web` writes one search query and runs it on every provider in `SEARCH_PROVIDERS`, and `generate_answer` replies with the search results as context. This repeats until the expert has answered `MAX_TURNS` times.
 4. **Memo** — `write_section` turns the interview into a section memo. The memos from all analysts are collected in the report's state.
