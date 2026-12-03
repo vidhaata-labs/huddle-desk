@@ -16,6 +16,8 @@ def test_settings_log_summary_never_contains_keys(monkeypatch, caplog):
         config.get_settings()
     assert "sekret-groq-value" not in caplog.text
     assert "llm_provider=" in caplog.text
+    assert "laya_early_stop=" in caplog.text
+    assert "laya_source_filter=" in caplog.text
     config.get_settings.cache_clear()
 
 

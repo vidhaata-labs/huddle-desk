@@ -80,3 +80,39 @@ def test_dotenv_loaded_once(monkeypatch):
 def test_non_numeric_setting_raises_config_error(name, value):
     with pytest.raises(ConfigError, match=name):
         Settings.from_env({name: value})
+
+
+def test_laya_defaults():
+    s = Settings.from_env({})
+    assert s.laya_device == "auto"
+    assert s.laya_approval_min_confidence == 0.7
+    assert s.laya_early_stop is False
+    assert s.laya_early_stop_min_confidence == 0.7
+    assert s.laya_source_filter is False
+    assert s.laya_source_min_relevance == 0.5
+
+
+def test_laya_thresholds_accept_the_ends_of_the_range():
+    s = Settings.from_env({"LAYA_APPROVAL_MIN_CONFIDENCE": "0", "LAYA_SOURCE_MIN_RELEVANCE": "1"})
+    assert s.laya_approval_min_confidence == 0.0
+    assert s.laya_source_min_relevance == 1.0
+
+
+@pytest.mark.parametrize("name", [
+    "LAYA_APPROVAL_MIN_CONFIDENCE", "LAYA_EARLY_STOP_MIN_CONFIDENCE", "LAYA_SOURCE_MIN_RELEVANCE",
+])
+@pytest.mark.parametrize("value", ["1.5", "-0.1", "high"])
+def test_laya_threshold_out_of_range_raises(name, value):
+    with pytest.raises(ConfigError, match=name):
+        Settings.from_env({name: value})
+
+
+def test_laya_switches_and_device_parse():
+    s = Settings.from_env({"LAYA_EARLY_STOP": "TRUE", "LAYA_SOURCE_FILTER": "true", "LAYA_DEVICE": " CPU "})
+    assert s.laya_early_stop is True and s.laya_source_filter is True and s.laya_device == "cpu"
+
+
+@pytest.mark.parametrize("name,value", [("LAYA_EARLY_STOP", "maybe"), ("LAYA_DEVICE", "tpu")])
+def test_bad_laya_switch_or_device_raises(name, value):
+    with pytest.raises(ConfigError, match=name):
+        Settings.from_env({name: value})
