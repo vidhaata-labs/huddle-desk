@@ -2,7 +2,7 @@ import functools
 import logging
 import time
 
-from langchain.messages import HumanMessage, SystemMessage
+from langchain.messages import AIMessage, HumanMessage, SystemMessage
 from langchain_core.language_models import BaseChatModel
 from langgraph.errors import GraphBubbleUp
 from langgraph.types import interrupt
@@ -72,6 +72,23 @@ def _message_text(message) -> str:
             for block in content
         )
     return (content or "").strip()
+
+
+def _as_heard_by(speaker: str | None, messages: list) -> list:
+    """The conversation as one speaker hears it: their own lines as the assistant, everyone else's as the user.
+
+    Analyst and expert lines are both AIMessages; only the expert's carry a name. Sent as they are, the model
+    reads the whole interview as its own monologue.
+    """
+    return [
+        message if isinstance(message, AIMessage) and message.name == speaker else HumanMessage(_message_text(message))
+        for message in messages
+    ]
+
+
+def _write(messages: list) -> AIMessage:
+    """Ask for prose with the configured thinking mode and token cap; see invoke_writer."""
+    return invoke_writer(_chat_model(), messages, get_settings())
 
 
 # Nodes
@@ -168,7 +185,7 @@ def generate_question(state: AnalystInterviewState):
     messages = state["messages"]
 
     # Generate question
-    question = _chat_model().invoke([SystemMessage(content=system_message)] + messages)
+    question = _write([SystemMessage(content=system_message), *_as_heard_by(None, messages)])
     logger.info("generate_question: analyst=%s turn=%d", analyst.name, len(messages))
     logger.debug("generate_question text: %s", question.content)
 
@@ -230,7 +247,7 @@ def generate_answer(state: AnalystInterviewState):
     )
 
     # Generate answer
-    answer = _chat_model().invoke([SystemMessage(content=system_message)] + messages)
+    answer = _write([SystemMessage(content=system_message), *_as_heard_by(EXPERT_NAME, messages)])
 
     # Name the message as if it is comming from an expert
     answer.name = EXPERT_NAME
@@ -334,9 +351,7 @@ def write_introduction(state: ReportWriterState):
     instructions = INTRO_CONCLUSION_INSTRUCTIONS.format(topic=topic, formatted_str_sections=memos_text)
 
     # Generate the introduction
-    introduction = _chat_model().invoke(
-        [SystemMessage(content=instructions), HumanMessage(content="Write the report introduction")]
-    )
+    introduction = _write([SystemMessage(content=instructions), HumanMessage(content="Write the report introduction")])
     logger.info("write_introduction: chars=%d", len(str(introduction.content)))
 
     return {"introduction": introduction.content}
@@ -360,9 +375,7 @@ def write_conclusion(state: ReportWriterState):
     instructions = INTRO_CONCLUSION_INSTRUCTIONS.format(topic=topic, formatted_str_sections=memos_text)
 
     # Generate the conclusion
-    conclusion = _chat_model().invoke(
-        [SystemMessage(content=instructions), HumanMessage(content="Write the report conclusion")]
-    )
+    conclusion = _write([SystemMessage(content=instructions), HumanMessage(content="Write the report conclusion")])
     logger.info("write_conclusion: chars=%d", len(str(conclusion.content)))
 
     return {"conclusion": conclusion.content}

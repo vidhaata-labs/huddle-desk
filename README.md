@@ -167,7 +167,7 @@ cp .env.example .env        # macOS / Linux
 | `SEARCH_MAX_RESULTS` | `3` | Results requested from each provider |
 | `DEFAULT_MAX_ANALYSTS` | `3` | Panel size when the run input does not set `max_analysts` |
 | `MAX_TURNS` | `2` | Expert answers per interview when the run input does not set it |
-| `SECTION_MAX_TOKENS` / `REPORT_MAX_TOKENS` | `4096` / `8192` | Token caps for section memos and the report body |
+| `SECTION_MAX_TOKENS` / `REPORT_MAX_TOKENS` | `4096` / `8192` | Token caps for interview turns and memos, and for the report body |
 | `LOG_LEVEL` | `INFO` | `DEBUG` also logs prompts, search queries and answers |
 
 ### 3. Install dependencies
@@ -230,7 +230,7 @@ Panel approval always uses Laya. The two features below are optional and off by 
 | `LAYA_EARLY_STOP` | `false` | When `true`, the interview ends once Laya reads the analyst's latest message as a sign-off. The analyst is prompted to sign off when satisfied |
 | `LAYA_EARLY_STOP_MIN_CONFIDENCE` | `0.7` | Minimum probability Laya needs before the interview stops early |
 
-`MAX_TURNS` stays the hard limit: once the expert has answered `MAX_TURNS` times the memo is written and Laya is not called. Early stop saves the most when `MAX_TURNS` is above 2.
+`MAX_TURNS` stays the hard limit: once the expert has answered `MAX_TURNS` times the memo is written and Laya is not called. In live tests, analysts signed off after 3 or 4 answers, so early stop helps when `MAX_TURNS` is 4 or more.
 
 ### Relevance filter for search results
 

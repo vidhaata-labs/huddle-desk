@@ -1,6 +1,7 @@
 import pytest
 from langchain_core.messages import AIMessage, SystemMessage
 from huddle_desk import nodes
+from huddle_desk.config import get_settings
 
 
 def test_assemble_report_removes_only_the_heading():
@@ -29,6 +30,12 @@ def test_assemble_report_keeps_the_end_of_a_body_that_ends_in_heading_letters():
 class RecordingChat:
     def __init__(self):
         self.seen = None
+
+    def with_thinking_mode(self, enabled):
+        return self
+
+    def bind(self, **kwargs):
+        return self
 
     def invoke(self, messages):
         self.seen = messages
@@ -122,3 +129,25 @@ def test_write_report_fails_loudly_on_empty_body(monkeypatch):
     with pytest.raises(RuntimeError, match="empty"):
         nodes.write_report({"topic": "t", "memos": ["m1"]})
     config.get_settings.cache_clear()
+
+
+@pytest.mark.parametrize(
+    "node,state",
+    [
+        (nodes.generate_question, {"analyst": {"affiliation": "X", "name": "A", "role": "R", "description": "D"}, "messages": []}),
+        (nodes.generate_answer, {"analyst": {"affiliation": "X", "name": "A", "role": "R", "description": "D"}, "messages": [], "search_results": []}),
+        (nodes.write_introduction, {"topic": "t", "memos": []}),
+        (nodes.write_conclusion, {"topic": "t", "memos": []}),
+    ],
+)
+def test_prose_steps_turn_thinking_off_and_set_a_token_cap(monkeypatch, node, state):
+    # NVIDIA's default cap also covers hidden reasoning, which left interview answers empty.
+    monkeypatch.setenv("LLM_PROVIDER", "nvidia")
+    monkeypatch.setenv("SECTION_THINKING_ENABLED", "false")
+    monkeypatch.setenv("SECTION_MAX_TOKENS", "4096")
+    get_settings.cache_clear()
+    chat = _ReportChat("text")
+    monkeypatch.setattr(nodes, "_chat_model", lambda: chat)
+    node(state)
+    assert ("thinking", False) in chat.calls
+    assert ("bind", {"max_completion_tokens": 4096}) in chat.calls

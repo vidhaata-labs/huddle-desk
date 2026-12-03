@@ -36,6 +36,12 @@ def test_search_query_logged_only_at_debug(monkeypatch, caplog):
 
 
 class _Chat:
+    def with_thinking_mode(self, enabled):
+        return self
+
+    def bind(self, **kwargs):
+        return self
+
     def invoke(self, messages):
         return AIMessage(content="intro text")
 
@@ -49,7 +55,7 @@ def test_node_start_and_finish_are_logged(monkeypatch, caplog):
 
 
 def test_node_error_is_logged_and_reraised(monkeypatch, caplog):
-    class Broken:
+    class Broken(_Chat):
         def invoke(self, messages):
             raise RuntimeError("model exploded")
     monkeypatch.setattr(nodes, "_chat_model", lambda: Broken())
