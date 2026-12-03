@@ -81,8 +81,8 @@ flowchart TD
     START([START]) --> GQ[generate_question]
     GQ --> SW[search_web]
     SW --> GAN[generate_answer]
-    GAN -- "answers < max_turns" --> GQ
-    GAN -- "answers >= max_turns" --> WS[write_section]
+    GAN -- "answers < max_turns (and Laya, if LAYA_EARLY_STOP=true, says not done)" --> GQ
+    GAN -- "answers >= max_turns (or Laya says done)" --> WS[write_section]
     WS --> END([END])
 ```
 
@@ -207,6 +207,19 @@ When the run finishes, its output includes `final_report`, the Markdown report.
 ### Run only the analyst review
 
 `analyst_review` runs the first two steps on their own: it generates the panel and pauses for review. Its input is the same as above.
+
+## Laya switches
+
+Laya is optional and off by default.
+
+### Early stop for interviews
+
+| Variable | Default | Purpose |
+|----------|---------|---------|
+| `LAYA_EARLY_STOP` | `false` | When `true`, after each expert answer Laya judges whether the interview already has enough, and the interview ends early if it does |
+| `LAYA_EARLY_STOP_MIN_CONFIDENCE` | `0.7` | Minimum probability Laya needs before the interview stops early |
+
+`MAX_TURNS` stays the hard limit: once the expert has answered `MAX_TURNS` times the memo is written and Laya is not called. At the default `MAX_TURNS=2`, early stop can only skip the second turn.
 
 ## Running Tests
 

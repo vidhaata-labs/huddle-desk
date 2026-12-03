@@ -5,7 +5,9 @@ from langchain.messages import AIMessage, HumanMessage
 from langgraph.graph import END
 from langgraph.types import Send
 
+from huddle_desk import decisions
 from huddle_desk.config import get_settings
+from huddle_desk.objects import Analyst
 from huddle_desk.states import EXPERT_NAME, AnalystInterviewState, AnalystReviewState, ResearchPipelineState
 
 logger = logging.getLogger(__name__)
@@ -23,11 +25,22 @@ def route_after_review(state: AnalystReviewState) -> Literal["generate_analysts"
 def route_interview_turn(state: AnalystInterviewState) -> Literal["generate_question", "write_section"]:
     """Ask another question until the expert has answered max_turns times, then write the memo."""
     messages = state.get("messages")
-    max_turns = state.get("max_turns", get_settings().max_turns)
+    settings = get_settings()
+    max_turns = state.get("max_turns", settings.max_turns)
 
     num_responses = len([msg for msg in messages if isinstance(msg, AIMessage) and msg.name == EXPERT_NAME])
     logger.info("route_interview_turn: expert_answers=%d max_turns=%d", num_responses, max_turns)
     if num_responses >= max_turns:
+        return "write_section"
+    if not settings.laya_early_stop:
+        return "generate_question"
+
+    analyst = state["analyst"]
+    if isinstance(analyst, dict):
+        analyst = Analyst(**analyst)
+    decision = decisions.interview_done(analyst, messages)
+    if decision.done:
+        logger.info("route_interview_turn: ending early after %d answers (p=%.2f)", num_responses, decision.probability)
         return "write_section"
     return "generate_question"
 

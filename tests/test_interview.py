@@ -2,10 +2,10 @@ from langchain_core.messages import AIMessage, HumanMessage
 from langgraph.graph import END, START, StateGraph
 from langgraph.types import Send
 
-from huddle_desk import nodes, routing
+from huddle_desk import decisions, nodes, routing
 from huddle_desk.config import get_settings
 from huddle_desk.graphs.analyst_interview import graph as interview_graph
-from huddle_desk.objects import SearchQuery
+from huddle_desk.objects import Analyst, SearchQuery
 from huddle_desk.states import ResearchPipelineState
 
 
@@ -22,6 +22,69 @@ def test_route_uses_env_default_when_state_omits_max_turns(monkeypatch):
     get_settings.cache_clear()
     state = {"messages": [AIMessage(content="a", name="expert")]}
     assert routing.route_interview_turn(state) == "write_section"
+    get_settings.cache_clear()
+
+
+ANALYST_DICT = {"affiliation": "X", "name": "A", "role": "R", "description": "D"}
+
+
+def _early_stop_state(answers, max_turns):
+    expert = AIMessage(content="a", name="expert")
+    return {
+        "analyst": ANALYST_DICT,
+        "messages": [HumanMessage(content="q")] + [expert] * answers,
+        "max_turns": max_turns,
+    }
+
+
+def _set_early_stop(monkeypatch, value):
+    monkeypatch.setenv("LAYA_EARLY_STOP", value)
+    get_settings.cache_clear()
+
+
+def _raise(*args, **kwargs):
+    raise AssertionError("Laya must not be called")
+
+
+def test_early_stop_off_never_calls_laya(monkeypatch):
+    _set_early_stop(monkeypatch, "false")
+    monkeypatch.setattr(decisions, "interview_done", _raise)
+    assert routing.route_interview_turn(_early_stop_state(1, 3)) == "generate_question"
+    get_settings.cache_clear()
+
+
+def test_early_stop_on_and_done_writes_section(monkeypatch):
+    _set_early_stop(monkeypatch, "true")
+    monkeypatch.setattr(decisions, "interview_done", lambda a, m: decisions.InterviewDecision(True, 0.9))
+    assert routing.route_interview_turn(_early_stop_state(1, 3)) == "write_section"
+    get_settings.cache_clear()
+
+
+def test_early_stop_on_and_not_done_asks_again(monkeypatch):
+    _set_early_stop(monkeypatch, "true")
+    monkeypatch.setattr(decisions, "interview_done", lambda a, m: decisions.InterviewDecision(False, 0.3))
+    assert routing.route_interview_turn(_early_stop_state(1, 3)) == "generate_question"
+    get_settings.cache_clear()
+
+
+def test_max_turns_cap_wins_without_calling_laya(monkeypatch):
+    _set_early_stop(monkeypatch, "true")
+    monkeypatch.setattr(decisions, "interview_done", _raise)
+    assert routing.route_interview_turn(_early_stop_state(2, 2)) == "write_section"
+    get_settings.cache_clear()
+
+
+def test_router_turns_analyst_dict_into_analyst(monkeypatch):
+    _set_early_stop(monkeypatch, "true")
+    seen = []
+
+    def fake(analyst, messages):
+        seen.append(analyst)
+        return decisions.InterviewDecision(False, 0.1)
+
+    monkeypatch.setattr(decisions, "interview_done", fake)
+    routing.route_interview_turn(_early_stop_state(1, 3))
+    assert isinstance(seen[0], Analyst)
     get_settings.cache_clear()
 
 
