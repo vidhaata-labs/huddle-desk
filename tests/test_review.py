@@ -61,6 +61,22 @@ def test_unclear_reply_asks_again_with_clarify_question(monkeypatch):
     assert len(model.prompts) == 1
 
 
+def test_two_unclear_replies_in_a_row_keep_asking_then_approve(monkeypatch):
+    app, model, fake = _setup(monkeypatch, {"hmm": "unsure", "uh": "unsure", "approve": "approve"})
+    config = _config()
+    app.invoke({"topic": "t", "max_analysts": 1}, config)
+
+    out = app.invoke(Command(resume="hmm"), config)
+    assert out["__interrupt__"][0].value["question"] == CLARIFY_QUESTION
+
+    out = app.invoke(Command(resume="uh"), config)
+    assert out["__interrupt__"][0].value["question"] == CLARIFY_QUESTION
+
+    app.invoke(Command(resume="approve"), config)
+    assert app.get_state(config).next == ()
+    assert len(model.prompts) == 1
+
+
 def test_revise_reply_regenerates_with_feedback(monkeypatch):
     app, model, fake = _setup(monkeypatch, {"add a regulator": "revise"})
     config = _config()

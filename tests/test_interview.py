@@ -22,7 +22,6 @@ def test_route_uses_env_default_when_state_omits_max_turns(monkeypatch):
     get_settings.cache_clear()
     state = {"messages": [AIMessage(content="a", name="expert")]}
     assert routing.route_interview_turn(state) == "write_section"
-    get_settings.cache_clear()
 
 
 ANALYST_DICT = {"affiliation": "X", "name": "A", "role": "R", "description": "D"}
@@ -50,28 +49,24 @@ def test_early_stop_off_never_calls_laya(monkeypatch):
     _set_early_stop(monkeypatch, "false")
     monkeypatch.setattr(decisions, "interview_done", _raise)
     assert routing.route_interview_turn(_early_stop_state(1, 3)) == "generate_question"
-    get_settings.cache_clear()
 
 
 def test_early_stop_on_and_done_writes_section(monkeypatch):
     _set_early_stop(monkeypatch, "true")
     monkeypatch.setattr(decisions, "interview_done", lambda a, m: decisions.InterviewDecision(True, 0.9))
     assert routing.route_interview_turn(_early_stop_state(1, 3)) == "write_section"
-    get_settings.cache_clear()
 
 
 def test_early_stop_on_and_not_done_asks_again(monkeypatch):
     _set_early_stop(monkeypatch, "true")
     monkeypatch.setattr(decisions, "interview_done", lambda a, m: decisions.InterviewDecision(False, 0.3))
     assert routing.route_interview_turn(_early_stop_state(1, 3)) == "generate_question"
-    get_settings.cache_clear()
 
 
 def test_max_turns_cap_wins_without_calling_laya(monkeypatch):
     _set_early_stop(monkeypatch, "true")
     monkeypatch.setattr(decisions, "interview_done", _raise)
     assert routing.route_interview_turn(_early_stop_state(2, 2)) == "write_section"
-    get_settings.cache_clear()
 
 
 def test_router_turns_analyst_dict_into_analyst(monkeypatch):
@@ -85,7 +80,6 @@ def test_router_turns_analyst_dict_into_analyst(monkeypatch):
     monkeypatch.setattr(decisions, "interview_done", fake)
     routing.route_interview_turn(_early_stop_state(1, 3))
     assert isinstance(seen[0], Analyst)
-    get_settings.cache_clear()
 
 
 class FakeStructured:
@@ -154,28 +148,24 @@ def test_filter_off_keeps_all_and_never_calls_laya(monkeypatch):
     settings = _filter_settings(monkeypatch, False)
     monkeypatch.setattr(decisions, "rate_sources", _raise)
     assert nodes._filter_sources("q", RESULTS, settings) == RESULTS
-    get_settings.cache_clear()
 
 
 def test_filter_drops_below_threshold_and_keeps_order(monkeypatch):
     settings = _filter_settings(monkeypatch, True)
     monkeypatch.setattr(decisions, "rate_sources", lambda q, r: [0.9, 0.2, 0.5])
     assert _urls(nodes._filter_sources("q", RESULTS, settings)) == ["a", "c"]
-    get_settings.cache_clear()
 
 
 def test_filter_keeps_best_when_all_below(monkeypatch):
     settings = _filter_settings(monkeypatch, True)
     monkeypatch.setattr(decisions, "rate_sources", lambda q, r: [0.1, 0.4, 0.3])
     assert _urls(nodes._filter_sources("q", RESULTS, settings)) == ["b"]
-    get_settings.cache_clear()
 
 
 def test_filter_empty_results_returns_empty_without_laya(monkeypatch):
     settings = _filter_settings(monkeypatch, True)
     monkeypatch.setattr(decisions, "rate_sources", _raise)
     assert nodes._filter_sources("q", [], settings) == []
-    get_settings.cache_clear()
 
 
 def test_search_web_passes_latest_question_to_filter(monkeypatch):
@@ -194,4 +184,3 @@ def test_search_web_passes_latest_question_to_filter(monkeypatch):
     text = out["search_results"][0]
     assert 'href="a"' in text and 'href="c"' in text
     assert 'href="b"' not in text
-    get_settings.cache_clear()

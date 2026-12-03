@@ -111,9 +111,9 @@ flowchart TD
 
 ### Flow Summary
 
-1. **Panel and review** — the `analyst_review` subgraph runs `generate_analysts`, which asks the LLM for a panel of `max_analysts` analysts on the topic. Then `review_analysts` pauses the run. The reply is read by Laya, which decides whether it approves the panel or asks for changes. An approval continues the run. A change request regenerates the panel with that feedback, inside the subgraph. An unclear reply is asked again. An empty reply approves.
+1. **Panel and review** — the `analyst_review` subgraph runs `generate_analysts`, which asks the LLM for a panel of `max_analysts` analysts on the topic. Then `review_analysts` pauses the run. The reply is read by Laya, which decides whether it approves the panel or asks for changes. An approval continues the run. A change request regenerates the panel with that feedback, inside the subgraph. An unclear reply is asked again. An empty or non-text reply approves without asking Laya.
 2. **Fan-out** — `dispatch_interviews` starts one `analyst_interview` per analyst. They run in parallel.
-3. **Interview** — for each analyst, the expert is asked a question, `search_web` writes one search query and runs it on every provider in `SEARCH_PROVIDERS`, and `generate_answer` replies with the search results as context. If `LAYA_SOURCE_FILTER=true`, Laya first rates each result against the latest question and drops the ones below `LAYA_SOURCE_MIN_RELEVANCE`. This repeats until the expert has answered `MAX_TURNS` times.
+3. **Interview** — for each analyst, the expert is asked a question, `search_web` writes one search query and runs it on every provider in `SEARCH_PROVIDERS`, and `generate_answer` replies with the search results as context. If `LAYA_SOURCE_FILTER=true`, Laya first rates each result against the latest question and drops the ones below `LAYA_SOURCE_MIN_RELEVANCE`. This repeats until the expert has answered `MAX_TURNS` times, or until Laya, with `LAYA_EARLY_STOP=true`, judges the interview complete.
 4. **Memo** — `write_section` turns the interview into a section memo. The memos from all analysts are collected in the report's state.
 5. **Writing** — the `report_writer` subgraph runs `write_report` to write the body. `write_introduction` and `write_conclusion` run at the same time.
 6. **Assembly** — `assemble_report` removes the leading `## Insights` heading and combines the introduction, body, conclusion and sources into `final_report`. The subgraph returns only `final_report` to the pipeline.
@@ -199,8 +199,9 @@ Start a new run on `research_pipeline` with an input like this:
 
 The run pauses at `review_analysts` and shows the proposed analysts. Resume it with:
 
-- `yes` to approve the panel and continue, or
-- any other text to regenerate the panel with that text as feedback.
+- An approving reply (for example yes, ok, looks good, approve) or an empty reply continues the run.
+- A change request regenerates the panel with that text as feedback.
+- If Laya cannot tell which, the run pauses again and asks for "approve" or the changes you want.
 
 When the run finishes, its output includes `final_report`, the Markdown report.
 
@@ -210,7 +211,12 @@ When the run finishes, its output includes `final_report`, the Markdown report.
 
 ## Laya switches
 
-Laya is optional and off by default.
+Panel approval always uses Laya. The two features below are optional and off by default.
+
+| Variable | Default | Purpose |
+|----------|---------|---------|
+| `LAYA_DEVICE` | `auto` | One of `auto`, `cpu`, `cuda`, `mps`. `auto` lets Laya choose |
+| `LAYA_APPROVAL_MIN_CONFIDENCE` | `0.7` | Below this, an approval reply is treated as unclear |
 
 ### Early stop for interviews
 
@@ -239,6 +245,8 @@ Kept results stay in their original order. If no result reaches the threshold, t
 ```bash
 uv run pytest tests/ -q
 ```
+
+`RUN_LAYA_TESTS=1 uv run pytest tests/test_laya_integration.py` runs the real Laya checks and downloads the model on first use. Without the variable they are skipped. (On Windows PowerShell, set the variable with `$env:RUN_LAYA_TESTS="1"` first.)
 
 The unit tests cover configuration, logging, the LLM and search routers, the graph wiring, the interview loop and the review interrupt. They make no API calls, so they run without keys.
 

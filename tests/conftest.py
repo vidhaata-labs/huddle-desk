@@ -16,6 +16,18 @@ def _isolate_logging(tmp_path, monkeypatch):
             handler.close()
 
 
+@pytest.fixture(autouse=True)
+def _isolated_laya_switches(monkeypatch):
+    """Keep the optional Laya switches off, and drop cached settings, for every test."""
+    from huddle_desk.config import get_settings
+
+    monkeypatch.setenv("LAYA_EARLY_STOP", "false")
+    monkeypatch.setenv("LAYA_SOURCE_FILTER", "false")
+    get_settings.cache_clear()
+    yield
+    get_settings.cache_clear()
+
+
 @pytest.fixture
 def keyword_approval(monkeypatch):
     """Stand in for Laya's approval reading: 'yes' and 'approve' approve, anything else revises."""
